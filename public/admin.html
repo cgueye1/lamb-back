@@ -34,8 +34,8 @@ form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap
     <section class="c"><div class="ligne"><h2 style="flex:1">Paiements</h2><button id="csv">Télécharger pour Excel</button></div><div class="defile"><table><thead><tr><th>Date (Dakar)</th><th>Article</th><th>État</th><th>Durée</th><th>Actif jusqu’au</th><th class="n">Montant</th><th class="n">Net</th><th>Compte</th><th>Téléphone</th><th></th><th>Commande</th></tr></thead><tbody id="liste"></tbody></table></div><p class="g" id="reste"></p></section>
   </div>
 
-  <div data-p="joueurs" hidden><section class="c"><h2>Chercher un joueur</h2><p class="g">Numéro Wave, e-mail, n° de commande ou identifiant Firebase (UID). Un morceau suffit, sauf pour l’UID. Un joueur qui n’a jamais commencé de paiement se trouve seulement par son UID.</p>
-    <form class="ligne" id="fCherche" style="margin:12px 0 0"><input type="search" id="qui" aria-label="Numéro, e-mail, commande ou UID" placeholder="77 123 45 67 ou nom@gmail.com" minlength="3" maxlength="254" required autocomplete="off" style="flex:1;min-width:220px"><button class="o">Chercher</button></form></section>
+  <div data-p="joueurs" hidden><section class="c"><h2>Chercher un joueur</h2><p class="g">Numéro Wave, e-mail, n° de commande ou <b>code joueur</b> (affiché dans les réglages du jeu ; c’est aussi le début de l’UID Firebase).</p>
+    <form class="ligne" id="fCherche" style="margin:12px 0 0"><input type="search" id="qui" aria-label="Numéro, e-mail, commande ou code joueur" placeholder="77 123 45 67 ou nom@gmail.com" minlength="3" maxlength="254" required autocomplete="off" style="flex:1;min-width:220px"><button class="o">Chercher</button></form></section>
     <div id="joueurs"></div></div>
 
   <div data-p="prix" hidden><section class="c"><h2>Prix</h2><p class="g">Prix payé = prix iPhone en FCFA ÷ (1 − commission), arrondi au-dessus. 0 = pas en vente.</p>

@@ -41,7 +41,7 @@ export async function ouvrir(acces, cleSecrete) {
   const pool = mysql.createPool({ ...acces, connectionLimit: 5, connectTimeout: 10000, charset: 'utf8mb4', decimalNumbers: true, enableKeepAlive: true });
   try { for (const t of TABLES) await pool.query(t); } catch (e) { await pool.end().catch(() => {}); throw e; }
   // colonnes ajoutées le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
-  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'ventes ADD COLUMN journal MEDIUMTEXT', 'ventes ADD COLUMN fin BIGINT', 'ventes ADD COLUMN resilie BIGINT', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
+  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'ventes ADD COLUMN journal MEDIUMTEXT', 'ventes ADD COLUMN fin BIGINT', 'ventes ADD COLUMN resilie BIGINT', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN email VARCHAR(255)', 'joueurs ADD COLUMN appareil VARCHAR(12)', 'joueurs ADD COLUMN vu BIGINT NOT NULL DEFAULT 0'])
     try { await pool.query(`ALTER TABLE ${a}`); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
   try { await pool.query('ALTER TABLE ventes ADD KEY ventes_uid (uid, cree)'); } catch (e) { if (e.code !== 'ER_DUP_KEYNAME') { await pool.end().catch(() => {}); throw e; } }
   // références « lambji_… » : plus longues que les premières (25-12-2026)
@@ -73,6 +73,8 @@ export async function ouvrir(acces, cleSecrete) {
 
   return {
     q, fermer: () => pool.end(),
+    /** Chaque joueur connecté, même sans achat et même si Apple cache son e-mail (une adresse déjà connue n'est jamais effacée). */
+    vu: (uid, email, appareil, t) => q("INSERT INTO joueurs (uid, email, appareil, vu) VALUES (?, NULLIF(?, ''), ?, ?) ON DUPLICATE KEY UPDATE email = COALESCE(VALUES(email), email), appareil = VALUES(appareil), vu = VALUES(vu)", [uid, email, appareil, t]),
     vivante: () => q('SELECT 1'),
     /** Tout ce qu'InTouch a répondu pour cette commande, pour la page admin. */
     noter: (id, l) => q("UPDATE ventes SET journal = LEFT(CONCAT(COALESCE(journal, ''), ?), 60000) WHERE id = ?", [l + '\n', id]),
@@ -131,16 +133,19 @@ export async function ouvrir(acces, cleSecrete) {
     /** Joueurs trouvés par un bout d'e-mail, de numéro Wave ou de commande, ou par l'identifiant Firebase exact ; 30 au plus, les derniers actifs d'abord. */
     async chercher(texte) {
       const b = (x) => '%' + x.replace(/[\\%_]/g, '\\$&') + '%', tel = texte.replace(/[\s.()-]/g, '').replace(/^(\+|00)?221(?=7)/, '');
-      const ou = ['uid = ?', 'email LIKE ?', 'id LIKE ?'], p = [/^[\x20-\x7e]+$/.test(texte) ? texte : '', b(texte), b(/^[\x20-\x7e]+$/.test(texte) ? texte : '?')];
+      // le code joueur montré dans le jeu est le début de l'UID ; majuscules et minuscules comptent peu quand on le dicte
+      const code = /^[A-Za-z0-9 ]{6,128}$/.test(texte) ? texte.replace(/ /g, '').toLowerCase() + '%' : '';
+      const ou = ['LOWER(uid) LIKE ?', 'email LIKE ?', 'id LIKE ?'], p = [code, b(texte), b(/^[\x20-\x7e]+$/.test(texte) ? texte : '?')];
       if (/^\d{3,9}$/.test(tel)) { ou.push('telephone LIKE ?'); p.push(b(tel)); }
       const l = await q(`SELECT uid FROM ventes WHERE ${ou.join(' OR ')} GROUP BY uid ORDER BY MAX(cree) DESC LIMIT 31`, p);
-      if (!l.length && p[0] && await un('SELECT uid FROM joueurs WHERE uid = ?', [texte])) l.push({ uid: texte });      // jamais rien acheté
+      for (const x of await q('SELECT uid FROM joueurs WHERE LOWER(uid) LIKE ? OR email LIKE ? ORDER BY vu DESC LIMIT 31', [code, b(texte)])) if (l.length < 31 && !l.some((y) => y.uid === x.uid)) l.push(x);      // jamais rien acheté
       return { joueurs: await Promise.all(l.slice(0, 30).map((x) => this.dossier(x.uid))), plus: l.length > 30 };
     },
     async dossier(uid) {
       const achats = (await q(`SELECT ${LIGNE} FROM ventes WHERE uid = ? ORDER BY cree DESC LIMIT 200`, [uid])).map(montrer);
       const voir = (k) => [...new Set(achats.map((a) => a[k]).filter(Boolean))];
-      return { uid, emails: voir('email'), telephones: voir('telephone'), ...await this.joueur(uid), achats, resiliations: await q('SELECT id, quoi, avant, le, par, retabli FROM resiliations WHERE uid = ? ORDER BY id DESC', [uid]) };
+      const f = await un('SELECT email, appareil, vu FROM joueurs WHERE uid = ?', [uid]);
+      return { uid, appareil: f?.appareil || '', vu: f?.vu || 0, emails: [...new Set([...voir('email'), ...(f?.email ? [f.email] : [])])], telephones: voir('telephone'), ...await this.joueur(uid), achats, resiliations: await q('SELECT id, quoi, avant, le, par, retabli FROM resiliations WHERE uid = ? ORDER BY id DESC', [uid]) };
     },
     /** Coupe l'accès maintenant. Les ventes restent payées, seulement marquées. Faux s'il n'y avait rien à couper. */
     resilier: (uid, quoi, par, t) => transaction(async (c) => {
@@ -160,6 +165,23 @@ export async function ouvrir(acces, cleSecrete) {
       await q('UPDATE ventes SET fin = COALESCE(fin, paye) + ?, resilie = NULL WHERE uid = ? AND article = ? AND resilie = ? AND fin IS NOT NULL', [fin - r.avant, uid, article, r.le], c);
       await q('UPDATE ventes SET resilie = NULL WHERE uid = ? AND article = ? AND resilie = ?', [uid, article, r.le], c);
       await garder(c, uid, { ...j, [k]: fin });
+      return true;
+    }),
+    /** Le joueur a un nouveau compte (l'ancien supprimé dans Firebase, ou un autre téléphone) : tout ce qui reste à l'ancien passe au nouveau, historique compris.
+     *  Le temps qui reste s'ajoute à celui du nouveau compte. Une deuxième fois, il n'y a plus rien à déplacer : faux. */
+    deplacer: (de, vers, par, t) => transaction(async (c) => {
+      const f = {}; for (const u of [de, vers].sort()) f[u] = await un(JOUEUR + ' FOR UPDATE', [u], c);      // toujours dans le même ordre : deux déplacements croisés ne se bloquent pas
+      const a = f[de], b = f[vers]; if (!a || !b) return false;
+      const n = { magal: b.magal + a.magal, argent: b.argent + a.argent }, vide = { magal: 0, argent: 0 }; let rien = !a.magal && !a.argent;
+      for (const [k, article] of Object.values(ACCES)) {
+        n[k] = a[k] > t ? Math.max(t, b[k]) + a[k] - t : b[k]; vide[k] = Math.min(a[k], t);
+        if (a[k] > t) { rien = false; await q("UPDATE ventes SET fin = fin + ? WHERE uid = ? AND article = ? AND statut = 'PAYE' AND resilie IS NULL AND fin > ?", [n[k] - a[k], de, article, t], c); }
+      }
+      const v = await q("UPDATE ventes SET uid = ?, journal = LEFT(CONCAT(COALESCE(journal, ''), ?), 60000) WHERE uid = ?", [vers, `${new Date(t).toISOString()} déplacé du compte ${de} par ${par}\n`, de], c);
+      if (rien && !v.affectedRows) return false;
+      await q('UPDATE resiliations SET uid = ? WHERE uid = ?', [vers, de], c);
+      await garder(c, vers, n); await garder(c, de, vide);
+      await q('UPDATE joueurs SET cadeau = GREATEST(cadeau, ?) WHERE uid = ?', [a.cadeau, vers], c);
       return true;
     }),
     /** Copie de toutes les tables (les clés InTouch y restent chiffrées). */

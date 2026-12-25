@@ -162,7 +162,7 @@ essai('comptes de test : vrai paiement à 1 F, ajout et suppression, prix normal
   await base.regler('boutique', { ...await base.reglage('boutique'), ouverte: true }); await payer(w, 'test', 'magal_2'); assert.equal(w.it.recu.at(-1).b.amount, 665);
 });
 essai('compte Apple sans adresse : paiement possible, un Magal pris à la fois', async (w) => {
-  const qui = w.it; await w.api('/api/moi', { j: 'pomme' }); await base.q("INSERT INTO joueurs (uid, magal, argent) VALUES ('pomme', 2, 50000)");
+  const qui = w.it; await w.api('/api/moi', { j: 'pomme' }); await base.q("UPDATE joueurs SET magal = 2, argent = 50000 WHERE uid = 'pomme'");
   const u = (cle, quoi = 'magal') => w.api('/api/moi/utiliser', { j: 'pomme', b: { quoi, cle } });
   assert.equal((await u('M-AAAAAAAA')).pris, 1); assert.equal((await u('M-AAAAAAAA')).magal, 1); assert.equal((await u('M-BBBBBBBB')).magal, 0); assert.equal((await u('M-CCCCCCCC')).pris, 0); assert.equal((await u('DDDDDDDD', 'argent')).pris, 50000); assert.ok(qui);
 });
@@ -304,14 +304,33 @@ essai('foule : 300 paiements dans la même milliseconde, puis un joueur qui ach�
   assert.ok(z.every((x) => x.c === 200)); assert.equal((await base.joueur('solo')).magal + (await base.q("SELECT COUNT(*) n FROM prises WHERE uid = 'solo'"))[0].n, 12);
 });
 essai('logs du jeu : appareil, compte, réponse et raison du refus ; ni preuve, ni numéro, ni e-mail', async (w) => {
-  const dits = [], vrai = console.log; console.log = (x) => dits.push(String(x)); const tel = { 'User-Agent': 'OusmaneSonko/1.55 IOS/26.1' };
+  const dits = [], vrai = console.log; console.log = (x) => dits.push(String(x)); const tel = { 'User-Agent': 'OusmaneSonko/1.55 IOS/26.1', 'X-Lamb-Etat': 'v1.55 connecte=1 session=0' };
   try {
     await fetch(w.moi + '/api/reglages', { headers: tel }); await fetch(w.moi + '/api/moi', { headers: tel }); await fetch(w.moi + '/api/moi', { headers: { ...tel, Authorization: 'Bearer secret-faux' } });
     const p = await payer(w, 'awa', 'acces_rp'); for (let k = 0; k < 3; k++) await w.api('/api/paiements/' + p.commande, { j: 'awa' });
     await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); await w.api('/api/paiements/' + p.commande, { j: 'awa' }); await fetch(w.moi + '/api/moi', { headers: { ...tel, Authorization: 'Bearer ok-awa' } }); await w.api('/api/admin/infos', { j: 'chef' });
   } finally { console.log = vrai; }
   const l = dits.filter((x) => x.startsWith('[jeu]')); assert.equal(l.length, 7, l.join('\n'));
-  assert.match(l[0], /iPhone GET \/api\/reglages -> 200 .*pubs oui, tout gratuit non/); assert.match(l[1], /-> 401 .*non connecté.*aucune preuve/); assert.match(l[2], /-> 401 .*preuve de compte refusée/);
+  assert.match(l[0], /iPhone GET \/api\/reglages -> 200 .*pubs oui, tout gratuit non.*état v1\.55 connecte=1 session=0/); assert.match(l[1], /-> 401 .*non connecté.*aucune preuve/); assert.match(l[2], /-> 401 .*preuve de compte refusée/);
   assert.match(l[3], /commande lambji_/); assert.match(l[4], /statut ATTENTE/); assert.match(l[5], /statut PAYE/); assert.match(l[6], /compte awa \| accès RP jusqu'au 2027-01-01 10:00, RP à payer oui, sans pub non/);
   assert.ok(!/secret-faux|ok-awa|771234567|@y\.z/.test(l.join()));
+});
+essai('un joueur Apple sans e-mail et sans achat est retrouvé par son code joueur ; une adresse connue ne s’efface pas', async (w) => {
+  const h = { 'User-Agent': 'OusmaneSonko/1.55 IOS/26.1', Authorization: 'Bearer ok-Ei4IYilcGccng' }, ch = async (texte) => (await w.api('/api/admin/joueurs/chercher', { j: 'chef', b: { texte } })).joueurs;
+  assert.equal((await ch('Ei4IYilc')).length, 0); assert.equal((await (await fetch(w.moi + '/api/moi', { headers: h })).json()).code, 'EI4IYILC');
+  for (const t of ['EI4IYILC', 'ei4iyi', 'Ei4I Yilc', 'Ei4IYilcGccng']) { const [j, autre] = await ch(t); assert.equal(j?.uid, 'Ei4IYilcGccng', t); assert.equal(autre, undefined); assert.deepEqual([j.appareil, j.achats.length], ['iPhone', 0]); }
+  await base.vu('Ei4IYilcGccng', '', 'iPhone', 5); assert.deepEqual((await ch('Ei4IYilc'))[0].emails, ['Ei4IYilcGccng@y.z']); assert.equal((await ch('Ei4I%%')).length, 0);
+});
+essai('nouveau compte : les achats passent de l’ancien au nouveau, une seule fois, historique compris', async (w) => {
+  const J = 86400000, chef = (b, j = 'chef') => w.api('/api/admin/joueurs/deplacer', { j, b }), o = async (j, a) => { const p = await payer(w, j, a); await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); return p.commande; };
+  const a = await o('awa', 'acces_rp'); await o('awa', 'magal_2'); const fin = (await w.api('/api/moi', { j: 'awa' })).rpJusqua;
+  assert.equal((await chef({ uid: 'awa', vers: 'neuf' })).c, 409); assert.equal((await w.api('/api/moi', { j: 'neuf' })).rpJusqua, 0);
+  assert.equal((await chef({ uid: 'awa', vers: 'neuf' }, 'awa')).c, 403); assert.equal((await chef({ uid: 'awa', vers: 'awa' })).c, 400); assert.equal((await chef({ uid: 'awa', vers: ['neuf'] })).c, 400);
+  const st = () => w.api('/api/admin/stats?du=2026-12-25&au=2027-01-25', { j: 'chef' }), avant = await st(); w.avance(2 * J);
+  const r = await Promise.all([1, 2, 3].map(() => chef({ uid: 'awa', vers: 'neuf' }))); assert.deepEqual(r.map((x) => x.c).sort(), [200, 409, 409]);
+  const n = await w.api('/api/moi', { j: 'neuf' }), v = await w.api('/api/moi', { j: 'awa' }); assert.deepEqual([n.rpJusqua, n.magal, v.magal], [fin, 2, 0]); assert.ok(v.rpJusqua < fin - 4 * J);
+  const d = await base.dossier('neuf'); assert.equal(d.achats.length, 2); assert.equal(d.achats.find((x) => x.id === a).fin, fin); assert.equal((await base.dossier('awa')).achats.length, 0); assert.match((await base.vente(a)).journal, /déplacé du compte awa/);
+  const s2 = await st(); assert.deepEqual([s2.total, s2.nombre, s2.enCours.acces_rp], [avant.total, avant.nombre, 1]);
+  await o('awa', 'acces_rp'); await Promise.all([chef({ uid: 'awa', vers: 'neuf' }), chef({ uid: 'neuf', vers: 'awa' })]);
+  const x = await w.api('/api/moi', { j: 'neuf' }), y = await w.api('/api/moi', { j: 'awa' }), t = fin - 5 * J; assert.equal(Math.max(0, x.rpJusqua - t) + Math.max(0, y.rpJusqua - t), 12 * J); assert.equal(x.magal + y.magal, 2);
 });

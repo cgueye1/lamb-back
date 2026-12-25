@@ -52,12 +52,13 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 
 ## Onglet Joueurs
 
-- **Chercher** : numéro Wave, e-mail, n° de commande ou UID Firebase. Un morceau suffit (3 caractères au moins), sauf pour l'UID. Tu peux aussi cliquer sur un compte dans l'onglet Ventes.
+- **Chercher** : numéro Wave, e-mail, n° de commande ou **code joueur** (les 8 premiers signes de l'UID Firebase, affichés dans les réglages du jeu à partir d'iOS 1.55 et Android 80). Un morceau suffit : 3 caractères, 6 pour le code. Tu peux aussi cliquer sur un compte dans l'onglet Ventes.
 - La fiche montre ses numéros, ses accès en cours, ses Magal et **tous ses paiements**.
+- **Déplacer vers un autre compte** : le joueur a un nouvel ID (compte supprimé dans Firebase, ou il a changé de compte). Ouvre la fiche de l'**ancien** compte (numéro Wave), clique, écris le code du **nouveau**. Accès, Magal, argent et historique passent au nouveau. Vérifie d'abord que c'est bien la même personne. Le nouveau compte doit avoir ouvert le jeu au moins une fois.
 - **Résilier** (Monde RP ou Sans publicité) : l'accès s'arrête tout de suite sur le serveur ; le jeu le voit à sa prochaine demande (5 minutes environ s'il est ouvert avec internet). Les paiements et le chiffre d'affaires ne changent pas : la ligne dit « Résilié le… ». **L'argent n'est pas rendu** : un remboursement se fait à la main, dans Wave ou InTouch.
 - **Rétablir** : annule une résiliation faite par erreur. Le joueur retrouve le temps qui lui restait.
 - Les abonnements pris avec Apple ne sont pas ici : seul le joueur peut les arrêter, dans les réglages de son iPhone.
-- Un joueur qui n'a jamais commencé de paiement Wave se trouve seulement par son UID (à copier dans Firebase > Authentication).
+- **L'e-mail d'un joueur iPhone peut être vide ou caché** : Apple ne le donne qu'à la première autorisation, et le joueur peut refuser. Le code joueur marche toujours. Chaque joueur est enregistré quand il se connecte au serveur, même sans achat.
 
 ## Lire les logs du jeu (Dokploy > Logs)
 
@@ -70,6 +71,8 @@ Chaque appel du jeu écrit une ligne `[jeu]` : appareil, appel, réponse, durée
 | `/api/moi -> 200 ... accès RP non, RP à payer oui` | ce compte n'a pas payé : le joueur a peut-être payé avec un **autre compte** (Google / Apple) |
 | `sans pub jusqu'au ...` | ce compte a l'achat « Sans publicité » : pas de pub, Thioumikay compris |
 | `-> 401 ... preuve de compte refusée` | la connexion a expiré ou n'est pas valable |
+
+À partir de **iOS 1.55**, la ligne `/api/reglages` dit aussi où en est la connexion : `état v1.55 connecte=1 fichier=1 preuve=1 session=1 firebase=200`. `connecte=1 fichier=0` : le fichier de réglages avait perdu le compte. `session=0` : Firebase n'a pas gardé la connexion. `firebase=400 ...` : la raison donnée par Firebase.
 
 Les logs ne contiennent jamais le numéro Wave, l'e-mail ni la preuve de compte. Pour les couper : variable `LOGS_JEU=non`.
 

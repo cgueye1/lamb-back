@@ -127,7 +127,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   const enRayon = async (essai) => { const c = await enVente(essai); return { c, l: articles(c, await base.reglage('rp')) }; };
   /** Le jeu ferme le monde RP seulement si ce joueur peut vraiment en acheter l'accès. */
   const rpRequis = async (essai) => (await enRayon(essai)).l.some((a) => a.id === 'acces_rp') && !(await base.reglage('jeu')).tout_gratuit;
-  const fichejeu = async (u, j) => { const essai = await testeur(u) || await petitPrix(u) > 0; return { ...j, cadeau: j.cadeau ? 0 : (await base.reglage('rp')).magal_offerts, essai, rpRequis: await rpRequis(essai) }; };
+  const fichejeu = async (u, j) => { const essai = await testeur(u) || await petitPrix(u) > 0; return { ...j, cadeau: j.cadeau ? 0 : (await base.reglage('rp')).magal_offerts, essai, code: u.uid.slice(0, 8).toUpperCase(), rpRequis: await rpRequis(essai) }; };
   function periode(url) {
     const [du, au] = ['du', 'au'].map((k) => url.searchParams.get(k)), D = /^\d{4}-\d\d-\d\d$/;
     if (!D.test(du) || !D.test(au) || Number.isNaN(Date.parse(du)) || Number.isNaN(Date.parse(au)) || du > au) throw new Refus(400, 'Dates : du=AAAA-MM-JJ et au=AAAA-MM-JJ');
@@ -172,6 +172,13 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (!await (couper ? base.resilier(d.uid, d.quoi, u.email, horloge()) : base.retablir(d.uid, d.id, horloge()))) throw new Refus(409, couper ? 'Ce joueur n’a pas d’accès en cours' : 'Déjà rétabli');
       console.log(`[admin] ${couper ? `accès ${d.quoi} résilié` : `résiliation ${d.id} annulée`} par ${u.uid}, joueur ${d.uid}`);
       return base.dossier(d.uid);
+    }
+    if (m === 'POST' && ch === 'joueurs/deplacer') {
+      const d = await corps(req), bon = (x) => typeof x === 'string' && /^[\x21-\x7e]{1,128}$/.test(x);
+      if (!bon(d.uid) || !bon(d.vers) || d.uid === d.vers) throw new Refus(400, 'Demande invalide');
+      if (!await base.deplacer(d.uid, d.vers, u.email, horloge())) throw new Refus(409, 'Rien à déplacer, ou compte inconnu');
+      console.log(`[admin] achats déplacés par ${u.uid}, de ${d.uid} vers ${d.vers}`);
+      return base.dossier(d.vers);
     }
     if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch' || ch === 'rp') {
       if (m === 'PUT') {
@@ -281,7 +288,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       const s = revient || horloge() - (vus.get(v.id) || 0) > (intouch.refuse ? 60000 : 4000) ? await verifier(v) : 'ATTENTE';
       return { statut: s === 'INJOIGNABLE' ? 'ATTENTE' : s };
     }
-    if (m === 'GET' && ch === '/api/moi') { const u = await joueur(req); return fichejeu(u, await base.joueur(u.uid)); }
+    if (m === 'GET' && ch === '/api/moi') { const u = await joueur(req); await base.vu(u.uid, u.email, quel(String(req.headers['user-agent'] || '')), horloge()); return fichejeu(u, await base.joueur(u.uid)); }
     if (m === 'POST' && ch === '/api/moi/cadeau') {      // le jeu le demande pour un joueur du Sénégal
       const u = await joueur(req);
       return fichejeu(u, await base.offrir(u.uid, (await base.reglage('rp')).magal_offerts, horloge()));
@@ -296,13 +303,14 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     throw new Refus(404, 'Introuvable');
   }
 
+  const quel = (ua) => (/iphone|ipad|\bios\b|darwin|cfnetwork/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? 'Android' : /mozilla/i.test(ua) ? 'navigateur' : 'autre');
   /** Une ligne par appel du jeu (LOGS_JEU=non pour couper) : appareil, compte, durée, réponse. Jamais la preuve de compte, le numéro Wave ni l'adresse e-mail. */
   const attentes = new Map();      // commande déjà dite « ATTENTE » : le jeu redemande toutes les 3 secondes
   function noterJeu(req, code, debut, r) {
     const [ch] = String(req.url).split('?');
     if (env.LOGS_JEU === 'non' || !ch.startsWith('/api/') || ch.startsWith('/api/admin/') || ch.startsWith('/api/callback')) return;
     if (r?.statut) { if (r.statut === 'ATTENTE' && attentes.has(ch)) return; if (r.statut === 'ATTENTE') attentes.set(ch, 1); else attentes.delete(ch); if (attentes.size > 1000) attentes.clear(); }
-    const ua = String(req.headers['user-agent'] || ''), appareil = /iphone|ipad|\bios\b|darwin|cfnetwork/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? 'Android' : /mozilla/i.test(ua) ? 'navigateur' : 'autre';
+    const ua = String(req.headers['user-agent'] || ''), appareil = quel(ua);
     const date = (t) => (t > horloge() ? `jusqu'au ${new Date(t).toISOString().slice(0, 16).replace('T', ' ')}` : 'non'), d = [];
     if (r && 'rpJusqua' in r) d.push(`accès RP ${date(r.rpJusqua)}`, `RP à payer ${r.rpRequis ? 'oui' : 'non'}`, `sans pub ${date(r.sansPubJusqua)}`, `Magal ${r.magal}`, `argent ${r.argent}`);
     if (r && 'pris' in r) d.push(`pris ${r.pris}`);
@@ -312,6 +320,8 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     if (r?.statut) d.push(`statut ${r.statut}`);
     if (r?.erreur) d.push(`REFUSÉ : ${r.erreur}`);
     if (req.motif) d.push(req.motif);
+    const etat = String(req.headers['x-lamb-etat'] || '').replace(/[^\x20-\x7e]/g, '').slice(0, 200);
+    if (etat) d.push(`état ${etat}`);
     console.log(`[jeu] ${appareil} ${req.method} ${ch.replace(/[^\w/.-]/g, '').slice(0, 80)} -> ${code} en ${Date.now() - debut} ms | compte ${req.compte?.uid || 'non connecté'} | ${d.join(', ') || 'ok'} | ${ua.replace(/[^\x20-\x7e]/g, '').slice(0, 90)}`);
   }
 

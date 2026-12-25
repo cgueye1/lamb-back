@@ -61,7 +61,7 @@ const ACCES = { rp: ['Monde RP', 'rpJusqua'], sans_pub: ['Sans publicité', 'san
 function carte(j) {
   const s = el('section', null, 'c'), nom = j.emails.join(', ') || 'Compte Apple ou sans e-mail', haut = el('div', null, 'ligne'), t = el('table'), d = el('div', null, 'defile'), corps = el('tbody'), tete = el('tr');
   const changer = (b, chemin, x, fait) => faire(b, async () => { s.replaceWith(carte(await appel('/api/admin/joueurs/' + chemin, { uid: j.uid, ...x }))); dire(fait); });
-  s.append(el('h2', nom), el('p', `Téléphone : ${j.telephones.map(numero).join(', ') || 'aucun'}\nUID : ${j.uid}`, 'g')); s.lastChild.style.cssText = 'white-space:pre-line;overflow-wrap:anywhere;margin:0 0 12px';
+  s.append(el('h2', nom), el('p', `Téléphone : ${j.telephones.map(numero).join(', ') || 'aucun'}\nCode joueur : ${j.uid.slice(0, 8).toUpperCase()}\nUID : ${j.uid}${j.vu ? `\nVu le ${quand(j.vu)} sur ${j.appareil}` : ''}`, 'g')); s.lastChild.style.cssText = 'white-space:pre-line;overflow-wrap:anywhere;margin:0 0 12px';
   for (const [k, [titre, champ]] of Object.entries(ACCES)) {
     const actif = j[champ] > Date.now(), l = el('div', null, 'ligne'), b = el('button', 'Résilier'); l.style.marginBottom = '8px';
     l.append(el('span', `${titre} : ${actif ? `actif jusqu’au ${quand(j[champ])}` : 'pas d’accès en cours'}`));
@@ -75,6 +75,15 @@ function carte(j) {
     if (!r.retabli) { b.onclick = () => { if (confirm(`Rétablir « ${titre} » de ${nom} ?\n\nLe joueur retrouve le temps qui lui restait.`)) changer(b, 'retablir', { id: r.id }, `${titre} rétabli.`); }; l.append(b); }
     s.append(l);
   }
+  const m = el('button', 'Déplacer vers un autre compte'), lm = el('div', null, 'ligne'); lm.append(m); s.append(lm);
+  m.onclick = () => faire(m, async () => {
+    const code = (prompt('Le joueur a un nouveau compte ?\n\nÉcris le code joueur ou l’UID du NOUVEAU compte (les 8 premiers signes de l’UID dans Firebase).') || '').trim(); if (!code) return;
+    if (!/^[A-Za-z0-9 ]{8,128}$/.test(code)) return dire('Écris au moins les 8 premiers signes de l’UID.', true);
+    const l = (await appel('/api/admin/joueurs/chercher', { texte: code })).joueurs.filter((x) => x.uid.toLowerCase().startsWith(code.replace(/ /g, '').toLowerCase()));
+    if (l.length !== 1 || l[0].uid === j.uid) return dire(!l.length ? 'Ce compte n’est pas encore connu du serveur. Ouvre d’abord le jeu avec ce compte, attends une minute, puis recommence.' : l.length > 1 ? 'Plusieurs comptes commencent ainsi : colle l’UID complet.' : 'C’est le même compte.', true);
+    if (!confirm(`Déplacer tous les achats ?\n\nDE : ${nom}\n${j.uid}\n\nVERS : ${l[0].emails.join(', ') || 'compte sans e-mail'}\n${l[0].uid}\n\nAccès, Magal, argent et historique passent au nouveau compte. L’ancien n’a plus rien.`)) return;
+    const r = await appel('/api/admin/joueurs/deplacer', { uid: j.uid, vers: l[0].uid }); $('qui').value = r.uid; $('joueurs').replaceChildren(carte(r)); dire('Achats déplacés. Le joueur les retrouve dans le jeu.');
+  });
   for (const x of ['Date (Dakar)', 'Article', 'État', 'Durée', 'Actif jusqu’au', 'Montant', 'Téléphone', 'Commande']) tete.append(el('th', x, x === 'Montant' ? 'n' : ''));
   for (const v of j.achats) { const r = el('tr'); r.append(el('td', quand(v.paye || v.cree)), el('td', NOMS[v.article] || v.article), el('td', etat(v)), el('td', duree(v)), el('td', jusqua(v)), el('td', nb(v.montant), 'n'), el('td', numero(v.telephone)), el('td', v.id)); corps.append(r); }
   const th = el('thead'); th.append(tete); t.append(th, corps); d.append(t); s.append(el('h2', `Historique des paiements (${j.achats.length})`), j.achats.length ? d : el('p', 'Aucun paiement.', 'g'));
