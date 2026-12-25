@@ -27,8 +27,21 @@ export function intouch(lire) {
     return c;
   };
 
+  // (25-12-2026) essais à 1 F : la réponse ENTIÈRE est écrite dans les journaux, sans les clés. Jamais pour un vrai joueur (son numéro y serait).
+  const deja = new Map();
+  const cacher = (t, c) => { for (const k of ['password_agent', 'secure_code', 'api_password', 'login_agent', 'api_username', 'agence']) if (c[k]) for (const x of [c[k], encodeURIComponent(c[k])]) t = t.replaceAll(x, '…'); return t.replace(/(\/api\/callback\/[^/\s"\\]+\\?\/)[0-9a-f]{32}/g, '$1…'); };
+  async function noter(id, montant, titre, texte) {
+    if (montant > 1) return;
+    const t = cacher(String(texte), await lire()).slice(0, 4000);
+    if (deja.get(id + titre) === t) return;      // la même réponse n'est écrite qu'une fois
+    if (deja.size > 500) deja.clear();
+    deja.set(id + titre, t);
+    console.log(`[essai] ${id} | ${titre} | ${t || '(vide)'}`);
+  }
+
   let voie = '';           // les identifiants que la vérification accepte
   return {
+    noter,
     detailStatut: '',
     codeStatut: 0,      // dernière réponse HTTP de la vérification (0 : aucune réponse)
 
@@ -59,6 +72,7 @@ export function intouch(lire) {
           : 'Basic ' + Buffer.from(`${c.api_username}:${c.api_password}`).toString('base64'));
       }
       const texte = await r.text();
+      await noter(id, montant, 'CRÉATION', `HTTP ${r.status} ${texte}`);
       let j = {};
       try { j = JSON.parse(texte); } catch { /* réponse illisible : traitée comme un refus */ }
       // InTouch annonce ses refus avec un code HTTP 300
@@ -75,6 +89,7 @@ export function intouch(lire) {
       this.codeStatut = 0; this.detailStatut = '';
       // InTouch n'accepte pas les mêmes identifiants pour toutes les agences : si l'un est refusé (401, 403), on essaie le suivant,
       // et celui qui marche est gardé. Une vérification ne fait que lire : elle ne paie et ne crée rien.
+      const ECHECS = ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'], mot = () => String(j.status ?? '').toUpperCase();
       const A = [agence, c.secure_code], G = [c.login_agent, c.password_agent], P = [c.api_username, c.api_password];
       const voies = [['agence + secure_code', A, A], ['API + agent', P, G], ['API + API', P, P], ['agent + agent', G, G], ['API + secure_code', P, A]].filter(([, x, y]) => x[0] && x[1] && y[0] && y[1]);
       const url = new URL(`${c.url_statut}/${encodeURIComponent(agence)}/check_status`), k0 = voies.findIndex(([n]) => n === voie);
@@ -89,28 +104,34 @@ export function intouch(lire) {
           const defi = r.headers.get('www-authenticate') || '';
           if (r.status === 401 && /^digest/i.test(defi)) { await r.arrayBuffer(); r = await envoi(digest(defi, 'POST', url.pathname, entete[0], entete[1])); }
           const texte = await r.text();
+          await noter(id, montant, `VÉRIFICATION (${nom})`, `HTTP ${r.status} ${texte}`);
           j = {}; try { j = JSON.parse(texte) || {}; } catch { /* corps vide */ }
           this.codeStatut = r.status;
-          if (![401, 403].includes(r.status)) { if (voie !== nom) console.log(`[intouch] vérification acceptée avec : ${nom}`); voie = nom; break; }
-          this.detailStatut += `${nom} : ${r.status} ; `;
+          // (25-12-2026) un « 400 » sans le mot « échec » veut dire « demande mal comprise », pas « paiement raté » : on essaie la suivante
+          const muet = r.status === 400 && !ECHECS.includes(mot());
+          if (![401, 403].includes(r.status) && !muet) { if (voie !== nom) console.log(`[intouch] vérification acceptée avec : ${nom}`); voie = nom; break; }
+          this.detailStatut += `${nom} : ${r.status}${muet ? ' ' + String(j.message ?? j.detailMessage ?? j.error ?? texte).replace(/\s+/g, ' ').slice(0, 120) : ''} ; `;
         }
       } catch (e) {
         this.codeStatut = 0;
+        await noter(id, montant, 'VÉRIFICATION', `aucune réponse : ${e.name} ${e.cause?.code || ''}`);
         console.warn(`[intouch] statut de ${id} injoignable (${e.name}). Si cela dure : faire autoriser l'adresse IP du serveur par InTouch.`);
         this.detailStatut = `pas de réponse (${e.name})`;
         return 'INJOIGNABLE';
       }
-      if (this.detailStatut && [401, 403].includes(r.status)) console.warn(`[intouch] identifiants refusés pour la vérification. ${this.detailStatut}`);
-      const s = String(j.status ?? '').toUpperCase();
+      const refuse = [401, 403].includes(r.status) || (r.status === 400 && !ECHECS.includes(mot()));
+      for (const x of [...A, ...G, ...P]) if (x) this.detailStatut = this.detailStatut.replaceAll(x, '…');      // aucune clé dans les journaux
+      if (this.detailStatut && refuse) console.warn(`[intouch] identifiants refusés pour la vérification. ${this.detailStatut}`);
+      const s = mot();
       console.log(`[intouch] statut de ${id} : HTTP ${r.status} ${s}`);
-      this.detailStatut = `HTTP ${r.status} ${s.slice(0, 30)}` + (j.amount != null ? `, montant ${String(j.amount).slice(0, 12)}` : '') + (this.detailStatut && [401, 403].includes(r.status) ? ` (${this.detailStatut})` : '');
+      this.detailStatut = `HTTP ${r.status} ${s.slice(0, 30)}` + (j.amount != null ? `, montant ${String(j.amount).slice(0, 12)}` : '') + (this.detailStatut && refuse ? ` (${this.detailStatut})` : '');
       // (InTouch peut annoncer le montant sans sa commission : 10 % de marge)
       if (r.status === 200 && ['', '200', 'SUCCESS', 'SUCCESSFUL'].includes(s)) {
         if (j.amount != null && !assez(j.amount, montant)) { console.error(`[intouch] ${id} : montant reçu ${j.amount} au lieu de ${montant}, NON crédité`); return 'ATTENTE'; }
         return 'PAYE';
       }
-      if (r.status === 400 || ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'].includes(s)) return 'ECHEC';
-      if ([401, 403].includes(r.status)) return 'INJOIGNABLE';
+      if (ECHECS.includes(s)) return 'ECHEC';
+      if (refuse) return 'INJOIGNABLE';
       // une réponse qui ne dit rien du paiement (404, 500, mot inconnu) n'est pas « en attente » : le callback peut alors trancher
       return ['PENDING', 'INITIATED', 'PROCESSING', 'IN_PROGRESS'].includes(s) || [201, 202].includes(r.status) ? 'ATTENTE' : 'INJOIGNABLE';
     },

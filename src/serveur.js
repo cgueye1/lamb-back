@@ -135,6 +135,11 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     let x;
     if (m === 'GET' && ch === 'stats') return base.stats(...periode(url));
     if (m === 'GET' && ch === 'ventes') return { ventes: await base.ventes(...periode(url)) };
+    if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/valider$/.exec(ch))) {      // l'argent est arrivé, InTouch ne le confirme pas
+      if (!await base.vente(x[1])) throw new Refus(404, 'Commande inconnue');
+      if (await base.crediter(x[1], horloge())) console.log(`[vente] ${x[1]} validée à la main par ${u.email}`);
+      return { statut: 'PAYE' };
+    }
     if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/verifier$/.exec(ch))) {
       const v = await base.vente(x[1]);
       if (!v) throw new Refus(404, 'Commande inconnue');
@@ -218,18 +223,21 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       }
     }
     if ((x = /^\/api\/callback\/((?:lambji_)?\d{10,20})\/([0-9a-f]{32})$/.exec(ch)) && ['POST', 'GET', 'PUT'].includes(m)) {
-      // La vérité est demandée à InTouch. S'il ne sait pas répondre (identifiants refusés, panne), son message « SUCCESSFUL » suffit :
-      // l'adresse du callback contient un secret propre à cette commande, que seul InTouch a reçu.
+      // InTouch annonce lui-même le résultat. Son message suffit : l'adresse contient un secret propre à cette commande, que seul InTouch a reçu.
+      // S'il n'est pas clair, on demande à InTouch.
       const v = await base.vente(x[1]);
       if (!v || v.jeton !== x[2]) throw new Refus(404, 'Inconnu');
-      const d = m === 'GET' ? {} : await corps(req).catch(() => ({}));
-      const dit = String(d.status ?? '').toUpperCase().slice(0, 30), ref = d.partner_transaction_id ?? d.idFromClient;
-      console.log(`[callback] ${v.id} ${dit}`);
+      let t = '', d = {};
+      if (m !== 'GET') for await (const y of req) { t += y; if (t.length > 10000) throw new Refus(413, 'Trop long'); }
+      try { d = JSON.parse(t); } catch { d = Object.fromEntries(new URLSearchParams(t)); }
+      await intouch.noter?.(v.id, v.montant, 'CALLBACK', `${m} ${url.search} ${t}`);
+      d = { ...Object.fromEntries(url.searchParams), ...(d && typeof d === 'object' ? d : {}) };
+      const dit = String(d.status ?? d.errorCode ?? '').toUpperCase().slice(0, 30), ref = d.partner_transaction_id ?? d.idFromClient;
+      console.log(`[callback] ${v.id} « ${dit} » (reçu : ${Object.keys(d).join(', ').slice(0, 200) || 'rien'})`);
       if (v.statut === 'PAYE') return { ok: true };
-      const s = await verifier(v);
-      const juste = ['SUCCESSFUL', 'SUCCESS'].includes(dit) && (ref == null || String(ref) === v.id) && (d.amount == null || assez(d.amount, v.montant));
-      if (s === 'INJOIGNABLE' && juste && await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée d'après le callback (vérification : ${details.get(v.id)})`);
-      else if (s === 'ATTENTE' && juste) for (const x of [3000, 8000, 15000]) setTimeout(() => base.vente(v.id).then((y) => y.statut !== 'PAYE' && verifier(y)).catch(() => {}), x).unref();
+      const lui = (ref == null || String(ref) === v.id) && (d.amount == null || assez(d.amount, v.montant));
+      if (lui && ['SUCCESSFUL', 'SUCCESS', '200'].includes(dit)) { if (await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée, annoncée par InTouch : ${v.article}, ${v.montant} FCFA`); }
+      else if (await verifier(v) === 'INJOIGNABLE' && lui && ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'].includes(dit)) await base.echec(v.id);
       return { ok: true };
     }
     if (m === 'GET' && (x = /^\/api\/paiements\/((?:lambji_)?\d{10,20})$/.exec(ch))) {
@@ -259,6 +267,8 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     try {
       const url = new URL(req.url, 'http://x');
       const page = req.method === 'GET' && Object.hasOwn(PAGES, url.pathname) && PAGES[url.pathname];
+      const cde = url.pathname === '/' && url.searchParams.get('commande');
+      if (page && /^(lambji_)?\d{10,20}$/.test(cde || '')) base.vente(cde).then((v) => v && intouch.noter?.(v.id, v.montant, url.searchParams.has('annule') ? 'RETOUR (annulé)' : 'RETOUR (payé)', url.search)).catch(() => {});
       if (page) { let f = await readFile(page[0]); if (url.pathname === '/confidentialite') f = contact(f.toString()); res.setHeader('Content-Type', page[1]); res.setHeader('Cache-Control', 'no-cache'); res.end(f); return; }
       const r = await route(req, res, url);
       res.setHeader('Cache-Control', 'no-store');

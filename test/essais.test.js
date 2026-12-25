@@ -59,7 +59,7 @@ essai('achat complet, callbacks en même temps, statistiques', async (w) => {
   const p = await payer(w, 'awa', 'magal_2');
   assert.equal(p.lien, 'https://pay.wave.com/c/x');
   const q = w.it.recu[0]; assert.equal(q.b.amount, 665); assert.match(q.b.idFromClient, /^lambji_\d{16}$/); assert.equal(q.b.idFromClient, p.commande); assert.ok(q.b.callback.includes(p.commande)); assert.equal(q.b.serviceCode, 'SNPAIEMENTWAVE'); assert.ok(q.url.includes('loginAgent=l%2B1&passwordAgent=p%262'));
-  await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 0);      // InTouch n'a pas confirmé
+  await w.api(rappel(w), { b: { status: 'PENDING' } }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 0);      // InTouch n'a pas confirmé
   w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL' }];
   await Promise.all([1, 2, 3, 4].map(() => w.api(rappel(w), { b: {} })));
   assert.deepEqual((await Promise.all([1, 2, 3, 4, 5].map(() => base.crediter(p.commande, 1)))).filter(Boolean), []);
@@ -194,13 +194,14 @@ essai('Magal offert : une seule fois par compte, nombre réglable', async (w) =>
   const p = await payer(w, 'awa', 'magal_2'); w.it.etat[p.commande] = [200, {}]; await w.api(rappel(w), { b: {} }); assert.deepEqual([(await c('awa')).magal, (await w.api('/api/moi', { j: 'awa' })).cadeau], [2, 0]);
   assert.equal((await regle({ magal_offerts: 11 })).c, 400); await regle({ magal_offerts: 0 }); assert.equal((await c('modou')).magal, 0); await regle({ magal_offerts: 3 }); assert.equal((await c('modou')).magal, 3); assert.equal((await c('awa')).magal, 2);
 });
-essai('callback : cru seulement si InTouch ne sait pas répondre, avec le secret ; échec tout de suite au retour du joueur', async (w) => {
+essai('callback : cru avec le secret, le bon numéro et le bon montant ; échec tout de suite au retour du joueur', async (w) => {
   const moi = async (j) => (await w.api('/api/moi', { j })).magal, dit = (r, status, x = {}) => w.api(r, { b: { status, ...x } });
   let p = await payer(w, 'awa', 'magal_2'), r = rappel(w);
-  w.it.etat[p.commande] = [201, { status: 'PENDING' }]; await dit(r, 'SUCCESSFUL'); assert.equal(await moi('awa'), 0);      // InTouch dit : en attente
-  w.it.etat[p.commande] = [401, {}]; await dit(r, 'FAILED'); await dit(r, 'SUCCESSFUL', { partner_transaction_id: 'autre' }); await dit(r, 'SUCCESSFUL', { amount: 5 }); assert.equal(await moi('awa'), 0);
-  assert.equal((await dit(r.slice(0, -4) + '0000', 'SUCCESSFUL')).c, 404); assert.equal(await moi('awa'), 0);
-  await Promise.all([1, 2, 3].map(() => dit(r, 'SUCCESSFUL', { partner_transaction_id: p.commande }))); assert.equal(await moi('awa'), 2);
+  w.it.etat[p.commande] = [201, { status: 'PENDING' }]; await dit(r, 'SUCCESSFUL'); assert.equal(await moi('awa'), 2);      // InTouch annonce le paiement : il suffit
+  p = await payer(w, 'binta', 'magal_2'); r = rappel(w);
+  w.it.etat[p.commande] = [401, {}]; await dit(r, 'SUCCESSFUL', { partner_transaction_id: 'autre' }); await dit(r, 'SUCCESSFUL', { amount: 5 }); assert.equal(await moi('binta'), 0);
+  assert.equal((await dit(r.slice(0, -4) + '0000', 'SUCCESSFUL')).c, 404); assert.equal(await moi('binta'), 0);
+  await Promise.all([1, 2, 3].map(() => dit(r, 'SUCCESSFUL', { partner_transaction_id: p.commande }))); assert.equal(await moi('binta'), 2);
   p = await payer(w, 'modou', 'magal_2'); w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 652 }]; await dit(rappel(w), 'SUCCESSFUL'); assert.equal(await moi('modou'), 2);      // montant sans la commission
   p = await payer(w, 'khady', 'magal_2'); w.it.etat[p.commande] = [401, {}]; assert.equal((await dit(rappel(w), 'SUCCESSFUL', { amount: 5 })).c, 200); assert.equal(await moi('khady'), 0);
   assert.equal((await dit(rappel(w), 'SUCCESSFUL', { amount: 652 })).c, 200); assert.equal(await moi('khady'), 2);
@@ -213,4 +214,21 @@ essai('callback : cru seulement si InTouch ne sait pas répondre, avec le secret
 essai('montant annoncé sans la commission, aussi pour 1 F', async () => {
   const { assez } = await import('../src/intouch.js');
   for (const [r, m, ok] of [[0.98, 1, true], [0, 1, true], [103, 105, true], [90, 105, false], [5, 665, false], ['x', 105, false]]) assert.equal(assez(r, m), ok, `${r}/${m}`);
+});
+essai('un « 400 » sans le mot échec ne ferme pas un paiement ; le propriétaire peut le valider à la main', async (w) => {
+  const p = await payer(w, 'awa', 'magal_2'); w.it.etat[p.commande] = [400, { message: 'Bad request' }]; w.avance(6 * 60000);
+  assert.equal((await w.api('/api/paiements/' + p.commande + '?retour=1', { j: 'awa' })).statut, 'ATTENTE');
+  const v = await w.api(`/api/admin/ventes/${p.commande}/verifier`, { j: 'chef', m: 'POST' }); assert.equal(v.statut, 'INJOIGNABLE'); assert.match(v.detail, /Bad request/);
+  assert.notEqual((await w.api(`/api/admin/ventes/${p.commande}/valider`, { j: 'awa', m: 'POST' })).c, 200); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 0);
+  for (const k of [1, 2]) await w.api(`/api/admin/ventes/${p.commande}/valider`, { j: 'chef', m: 'POST' });
+  assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 2);
+});
+test('journal des essais : réponse entière à 1 F, une fois, sans les clés ; rien pour un vrai prix', async () => {
+  const dits = [], vrai = console.log; console.log = (x) => dits.push(x);
+  try {
+    const it = intouch(async () => ({ secure_code: 'SECRET99', agence: 'AGENCE77' }));
+    const t = `{"status":"FAILED","message":"solde","k":"SECRET99","call_back_url":"https://x/api/callback/lambji_1798200245761291/${'a'.repeat(32)}"}`;
+    await it.noter('c1', 1, 'CALLBACK', t); await it.noter('c1', 1, 'CALLBACK', t); await it.noter('c2', 105, 'CALLBACK', t);
+  } finally { console.log = vrai; }
+  assert.equal(dits.length, 1); assert.match(dits[0], /"status":"FAILED","message":"solde"/); assert.ok(!/SECRET99|a{32}/.test(dits[0]));
 });
