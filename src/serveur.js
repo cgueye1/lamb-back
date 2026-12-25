@@ -230,15 +230,17 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (l.length >= 8 && !essai && !petit) throw new Refus(429, 'Trop d’essais. Réessaie dans une heure.');
       essais.set(u.uid, [...l, t]);
       const jeu = d.jeu === true ? '&jeu=1' : '';      // payé depuis le jeu : la page ne fait que le ramener dans le jeu
-      const id = `lambji_${t}${randomInt(100, 1000)}`, jeton = randomBytes(16).toString('hex');
+      const jeton = randomBytes(16).toString('hex'); let id;
+      /** Deux joueurs dans la même milliseconde peuvent tirer la même référence : on en tire une autre. */
+      const ecrire = async (x) => { for (let k = 0; ; k++) { id = `lambji_${t}${randomInt(100, 1000)}`; try { return await base.creer({ id, ...x }); } catch (e) { if (e.code !== 'ER_DUP_ENTRY' || k >= 9) throw e; } } };
       if (essai) {
-        await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant: 0, net: 0, cree: t, jeton, telephone: tel });
+        await ecrire({ uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant: 0, net: 0, cree: t, jeton, telephone: tel });
         await base.crediter(id, t);
         console.log(`[test] ${id} acceptée sans InTouch : ${a.id}`);
         return { commande: id, lien: `${site}/?commande=${id}${jeu}` };
       }
       // écrite avant d'appeler InTouch : un paiement n'est jamais perdu
-      await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant, net: net(montant, c.commission), cree: t, jeton, telephone: tel });
+      await ecrire({ uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant, net: net(montant, c.commission), cree: t, jeton, telephone: tel });
       vus.set(id, t);
       try {
         const r = await intouch.creer({ id, montant, telephone: tel, email: u.email || env.CONTACT_EMAIL || 'joueur@lamb.innov.sn', retour: `${site}/?commande=${id}${jeu}`, annulation: `${site}/?commande=${id}&annule=1${jeu}`, callback: `${site}/api/callback/${id}/${jeton}` });

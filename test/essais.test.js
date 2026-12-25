@@ -295,3 +295,11 @@ essai('back office : chercher un joueur, résilier son accès sans toucher à l�
   await chef('resilier', { uid: 'awa', quoi: 'rp' }); await o('awa', 'acces_rp'); const n = (await chef('chercher', { texte: 'awa' })).joueurs[0]; assert.ok(n.rpJusqua > fin); assert.deepEqual(n.achats.map((x) => !!x.resilie), [false, true]);
   assert.equal((await chef('resilier', { uid: 'awa', quoi: 'magal' })).c, 400); assert.equal((await chef('resilier', { uid: 'awa', quoi: 'sans_pub' })).c, 409);
 });
+essai('foule : 300 paiements dans la même milliseconde, puis un joueur qui achète et dépense en même temps', async (w) => {
+  const p = await Promise.all(Array.from({ length: 300 }, (_, i) => payer(w, 'j' + i, 'acces_rp'))); assert.deepEqual([...new Set(p.map((x) => x.c))], [200]); assert.equal(new Set(p.map((x) => x.commande)).size, 300);
+  const l = w.it.recu.filter((x) => x.m === 'PUT').map((x) => new URL(x.b.callback).pathname), r = await Promise.all(l.flatMap((c) => [1, 2, 3].map(() => w.api(c, { b: { status: 'SUCCESSFUL' } })))); assert.ok(r.every((x) => x.c === 200));
+  const j = await base.q('SELECT COUNT(*) n, COUNT(DISTINCT rpJusqua) d FROM joueurs WHERE rpJusqua > 0'); assert.deepEqual([j[0].n, j[0].d], [300, 1]);
+  const m = []; for (let k = 0; k < 6; k++) { await payer(w, 'solo', 'magal_2'); m.push(rappel(w)); }
+  const z = await Promise.all([...m.flatMap((c) => [1, 2, 3, 4, 5].map(() => w.api(c, { b: { status: 'SUCCESSFUL' } }))), ...Array.from({ length: 40 }, (_, i) => w.api('/api/moi/utiliser', { j: 'solo', b: { quoi: 'magal', cle: 'cle-foule-' + (i >> 1) } }))]);
+  assert.ok(z.every((x) => x.c === 200)); assert.equal((await base.joueur('solo')).magal + (await base.q("SELECT COUNT(*) n FROM prises WHERE uid = 'solo'"))[0].n, 12);
+});

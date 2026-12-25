@@ -43,6 +43,7 @@ export async function ouvrir(acces, cleSecrete) {
   // colonnes ajoutées le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
   for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'ventes ADD COLUMN journal MEDIUMTEXT', 'ventes ADD COLUMN fin BIGINT', 'ventes ADD COLUMN resilie BIGINT', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
     try { await pool.query(`ALTER TABLE ${a}`); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
+  try { await pool.query('ALTER TABLE ventes ADD KEY ventes_uid (uid, cree)'); } catch (e) { if (e.code !== 'ER_DUP_KEYNAME') { await pool.end().catch(() => {}); throw e; } }
   // références « lambji_… » : plus longues que les premières (25-12-2026)
   try { await pool.query(`ALTER TABLE ventes MODIFY id ${ID(40)}`); } catch (e) { await pool.end().catch(() => {}); throw e; }
   const q = async (s, a = [], c = pool) => (await c.execute(s, a))[0];
@@ -53,13 +54,14 @@ export async function ouvrir(acces, cleSecrete) {
     for (let k = 0; ; k++) {
       const c = await pool.getConnection();
       try { await c.beginTransaction(); const r = await f(c); await c.commit(); return r; }
-      catch (e) { await c.rollback().catch(() => {}); if (k >= 4 || !['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(e.code)) throw e; }
+      catch (e) { await c.rollback().catch(() => {}); if (k >= 9 || !['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(e.code)) throw e; }
       finally { c.release(); }
+      await new Promise((r) => setTimeout(r, Math.random() * 20 * (k + 1)));      // sinon les mêmes demandes se bloquent encore
     }
   }
   const JOUEUR = 'SELECT magal, argent, sansPubJusqua, rpJusqua, cadeau FROM joueurs WHERE uid = ?';
-  /** La fiche du joueur, réservée jusqu'à la fin de la transaction. */
-  const fiche = async (c, uid) => { await q('INSERT IGNORE INTO joueurs (uid) VALUES (?)', [uid], c); return un(JOUEUR + ' FOR UPDATE', [uid], c); };
+  /** La fiche du joueur, réservée jusqu'à la fin de la transaction (tout de suite en écriture : « INSERT IGNORE » faisait se bloquer deux demandes). */
+  const fiche = async (c, uid) => { await q('INSERT INTO joueurs (uid) VALUES (?) ON DUPLICATE KEY UPDATE uid = VALUES(uid)', [uid], c); return un(JOUEUR + ' FOR UPDATE', [uid], c); };
   const garder = (c, uid, j) => q('UPDATE joueurs SET magal = ?, argent = ?, sansPubJusqua = ?, rpJusqua = ? WHERE uid = ?', [j.magal, j.argent, j.sansPubJusqua, j.rpJusqua, uid], c);
 
   const chiffrer = (t) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', cle, iv); const x = Buffer.concat([c.update(t, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), x]).toString('base64'); };
