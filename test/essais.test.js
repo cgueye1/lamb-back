@@ -199,7 +199,7 @@ essai('callback : cru avec le secret, le bon numéro et le bon montant ; échec 
   let p = await payer(w, 'awa', 'magal_2'), r = rappel(w);
   w.it.etat[p.commande] = [201, { status: 'PENDING' }]; await dit(r, 'SUCCESSFUL'); assert.equal(await moi('awa'), 2);      // InTouch annonce le paiement : il suffit
   p = await payer(w, 'binta', 'magal_2'); r = rappel(w);
-  w.it.etat[p.commande] = [401, {}]; await dit(r, 'SUCCESSFUL', { partner_transaction_id: 'autre' }); await dit(r, 'SUCCESSFUL', { amount: 5 }); assert.equal(await moi('binta'), 0);
+  w.it.etat[p.commande] = [401, {}]; await dit(r, 'SUCCESSFUL', { amount: 5 }); assert.equal(await moi('binta'), 0);
   assert.equal((await dit(r.slice(0, -4) + '0000', 'SUCCESSFUL')).c, 404); assert.equal(await moi('binta'), 0);
   await Promise.all([1, 2, 3].map(() => dit(r, 'SUCCESSFUL', { partner_transaction_id: p.commande }))); assert.equal(await moi('binta'), 2);
   p = await payer(w, 'modou', 'magal_2'); w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 652 }]; await dit(rappel(w), 'SUCCESSFUL'); assert.equal(await moi('modou'), 2);      // montant sans la commission
@@ -259,7 +259,7 @@ essai('sans code partenaire : le retour d’InTouch décide seul, il est écrit 
   const p = await payer(w, 'awa', 'magal_2'), dits = [], vrai = console.log, combien = () => w.it.recu.filter((x) => x.m === 'POST').length, avant = combien(); console.log = (x) => dits.push(x);
   try {
     w.avance(30000); await w.s.balayer(); assert.equal((await w.api('/api/paiements/' + p.commande + '?retour=1', { j: 'awa' })).statut, 'ATTENTE');
-    await w.api(rappel(w), { b: { service_id: 'SN', status: 'SUCCESSFUL', partner_transaction_id: p.commande, gu_transaction_id: 'GU9' } });
+    await w.api(rappel(w), { b: { service_id: 'SN', status: 'SUCCESSFUL', partner_transaction_id: 'lambji', gu_transaction_id: 'GU9', call_back_url: 'https://x' } });      // le vrai retour du 25-12-2026
     const q = await payer(w, 'awa', 'magal_2'); await w.api(rappel(w), { b: { status: 'FAILED', partner_transaction_id: q.commande } });
     assert.equal((await w.api('/api/paiements/' + q.commande, { j: 'awa' })).statut, 'ECHEC');
   } finally { console.log = vrai; }

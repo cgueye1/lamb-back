@@ -245,12 +245,13 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       try { d = JSON.parse(t); } catch { d = Object.fromEntries(new URLSearchParams(t)); }
       await intouch.noter?.(v.id, v.montant, 'CALLBACK', `${m} ${url.search} ${t}`);
       d = { ...Object.fromEntries(url.searchParams), ...(d && typeof d === 'object' ? d : {}) };
-      const dit = String(d.status ?? d.errorCode ?? '').toUpperCase().slice(0, 30), ref = d.partner_transaction_id ?? d.idFromClient;
+      const dit = String(d.status ?? d.errorCode ?? '').toUpperCase().slice(0, 30);
       if (v.statut === 'PAYE') return { ok: true };
-      const lui = (ref == null || String(ref) === v.id) && (d.amount == null || assez(d.amount, v.montant));
+      // partner_transaction_id n'est pas comparé : InTouch le coupe au « _ » (« lambji », vu le 25-12-2026). L'adresse secrète désigne déjà la commande
+      const lui = d.amount == null || assez(d.amount, v.montant);
       if (lui && ['SUCCESSFUL', 'SUCCESS', '200'].includes(dit)) { if (await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée, annoncée par InTouch : ${v.article}, ${v.montant} FCFA`); }
       else {
-        console.log(`[retour InTouch] ${v.id} : pas crédité, statut « ${dit || 'absent'} »${lui ? '' : ', numéro de commande ou montant différent'}`);
+        console.log(`[retour InTouch] ${v.id} : pas crédité, statut « ${dit || 'absent'} »${lui ? '' : ', montant différent'}`);
         if (await verifier(v) === 'INJOIGNABLE' && lui && ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'].includes(dit)) await base.echec(v.id);
       }
       return { ok: true };
