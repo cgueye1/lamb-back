@@ -1,3 +1,4 @@
+import { assez } from './intouch.js';
 import http from 'node:http';
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -61,17 +62,20 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   const essais = new Map();        // uid -> heures des derniers paiements demandés
   const enCours = new Map();       // une seule vérification à la fois par commande
 
+  const revenus = new Set();       // le joueur est revenu de Wave : un échec est alors définitif
+  const details = new Map();       // commande -> dernière réponse d'InTouch, pour la page admin
+
   function verifier(v) {
     if (enCours.has(v.id)) return enCours.get(v.id);
     vus.set(v.id, horloge());
     const p = (async () => {
-      const s = await intouch.statut(v.id, v.montant), age = horloge() - v.cree;
+      const s = await intouch.statut(v.id, v.montant); details.set(v.id, intouch.detailStatut || ''); const age = horloge() - v.cree;
       if (s === 'PAYE') {
         if (await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée : ${v.article}, ${v.montant} FCFA`);
         return 'PAYE';
       }
       // « échec » dans les premières minutes : le joueur est peut-être encore dans Wave
-      if ((s === 'ECHEC' && age > 5 * 60000) || age > 2 * JOUR) { await base.echec(v.id); return 'ECHEC'; }
+      if ((s === 'ECHEC' && (age > 5 * 60000 || revenus.has(v.id))) || age > 2 * JOUR) { await base.echec(v.id); return 'ECHEC'; }
       return s === 'INJOIGNABLE' ? 'INJOIGNABLE' : 'ATTENTE';
     })().finally(() => enCours.delete(v.id));
     enCours.set(v.id, p);
@@ -81,7 +85,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   /** Si le callback se perd, le serveur demande lui-même : souvent au début, puis de moins en moins. */
   async function balayer() {
     const l = await base.enAttente(), t = horloge();
-    for (const id of vus.keys()) if (!l.some((v) => v.id === id)) vus.delete(id);
+    for (const id of vus.keys()) if (!l.some((v) => v.id === id)) { vus.delete(id); revenus.delete(id); details.delete(id); }
     for (const v of l) {
       const age = t - v.cree, pause = age < 10 * 60000 ? 20000 : age < 3600000 ? 120000 : 900000;
       if (t - (vus.get(v.id) || 0) < pause) continue;
@@ -134,7 +138,8 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/verifier$/.exec(ch))) {
       const v = await base.vente(x[1]);
       if (!v) throw new Refus(404, 'Commande inconnue');
-      return { statut: v.statut === 'PAYE' ? 'PAYE' : await verifier(v) };
+      const statut = v.statut === 'PAYE' ? 'PAYE' : await verifier(v);
+      return { statut, detail: details.get(v.id) || '' };
     }
     if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch' || ch === 'rp') {
       if (m === 'PUT') {
@@ -213,16 +218,24 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       }
     }
     if ((x = /^\/api\/callback\/((?:lambji_)?\d{10,20})\/([0-9a-f]{32})$/.exec(ch)) && ['POST', 'GET', 'PUT'].includes(m)) {
-      // Le callback ne crédite rien lui-même : il dit seulement qu'il faut demander la vérité à InTouch.
+      // La vérité est demandée à InTouch. S'il ne sait pas répondre (identifiants refusés, panne), son message « SUCCESSFUL » suffit :
+      // l'adresse du callback contient un secret propre à cette commande, que seul InTouch a reçu.
       const v = await base.vente(x[1]);
       if (!v || v.jeton !== x[2]) throw new Refus(404, 'Inconnu');
-      console.log(`[callback] ${v.id}`);
-      if (v.statut !== 'PAYE') await verifier(v);
+      const d = m === 'GET' ? {} : await corps(req).catch(() => ({}));
+      const dit = String(d.status ?? '').toUpperCase().slice(0, 30), ref = d.partner_transaction_id ?? d.idFromClient;
+      console.log(`[callback] ${v.id} ${dit}`);
+      if (v.statut === 'PAYE') return { ok: true };
+      const s = await verifier(v);
+      const juste = ['SUCCESSFUL', 'SUCCESS'].includes(dit) && (ref == null || String(ref) === v.id) && (d.amount == null || assez(d.amount, v.montant));
+      if (s === 'INJOIGNABLE' && juste && await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée d'après le callback (vérification : ${details.get(v.id)})`);
+      else if (s === 'ATTENTE' && juste) for (const x of [3000, 8000, 15000]) setTimeout(() => base.vente(v.id).then((y) => y.statut !== 'PAYE' && verifier(y)).catch(() => {}), x).unref();
       return { ok: true };
     }
     if (m === 'GET' && (x = /^\/api\/paiements\/((?:lambji_)?\d{10,20})$/.exec(ch))) {
       const u = await joueur(req), v = await base.vente(x[1]);
       if (!v || v.uid !== u.uid) throw new Refus(404, 'Commande inconnue');
+      if (url.searchParams.has('retour')) revenus.add(v.id);
       if (v.statut !== 'ATTENTE') return { statut: v.statut };
       const s = horloge() - (vus.get(v.id) || 0) > 4000 ? await verifier(v) : 'ATTENTE';
       return { statut: s === 'INJOIGNABLE' ? 'ATTENTE' : s };

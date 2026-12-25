@@ -62,7 +62,7 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 
 ## Onglet Monde RP
 
-Lu à partir de **Android 77** et **iOS 1.53**. L'arène reste gratuite. **Au Sénégal**, le joueur paie par Wave pour entrer dans le monde RP. Ailleurs, l'entrée est libre.
+Lu à partir de **Android 78** et **iOS 1.54**. L'arène reste gratuite. **Au Sénégal**, le joueur paie par Wave pour entrer dans le monde RP. Ailleurs, l'entrée est libre.
 
 | Réglage | Effet |
 |---|---|

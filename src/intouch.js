@@ -1,6 +1,9 @@
 // InTouch (TouchPay), Wave seulement. Les clés restent sur le serveur et ne sont jamais écrites dans les journaux.
 import { createHash, randomBytes } from 'node:crypto';
 
+/** Le montant annoncé suffit-il ? InTouch peut le donner sans sa commission : 10 % de marge, 1 F au moins (essais à 1 F). */
+export const assez = (recu, montant) => Number(recu) >= montant - Math.max(1, montant * 0.1);
+
 const md5 = (s) => createHash('md5').update(s).digest('hex');
 
 /** Réponse à un défi « Digest » (InTouch peut la demander à la création du paiement). */
@@ -94,18 +97,22 @@ export function intouch(lire) {
       } catch (e) {
         this.codeStatut = 0;
         console.warn(`[intouch] statut de ${id} injoignable (${e.name}). Si cela dure : faire autoriser l'adresse IP du serveur par InTouch.`);
+        this.detailStatut = `pas de réponse (${e.name})`;
         return 'INJOIGNABLE';
       }
       if (this.detailStatut && [401, 403].includes(r.status)) console.warn(`[intouch] identifiants refusés pour la vérification. ${this.detailStatut}`);
       const s = String(j.status ?? '').toUpperCase();
       console.log(`[intouch] statut de ${id} : HTTP ${r.status} ${s}`);
+      this.detailStatut = `HTTP ${r.status} ${s.slice(0, 30)}` + (j.amount != null ? `, montant ${String(j.amount).slice(0, 12)}` : '') + (this.detailStatut && [401, 403].includes(r.status) ? ` (${this.detailStatut})` : '');
+      // (InTouch peut annoncer le montant sans sa commission : 10 % de marge)
       if (r.status === 200 && ['', '200', 'SUCCESS', 'SUCCESSFUL'].includes(s)) {
-        if (j.amount != null && Number(j.amount) < montant) { console.error(`[intouch] ${id} : montant reçu ${j.amount} au lieu de ${montant}, NON crédité`); return 'ATTENTE'; }
+        if (j.amount != null && !assez(j.amount, montant)) { console.error(`[intouch] ${id} : montant reçu ${j.amount} au lieu de ${montant}, NON crédité`); return 'ATTENTE'; }
         return 'PAYE';
       }
       if (r.status === 400 || ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'].includes(s)) return 'ECHEC';
       if ([401, 403].includes(r.status)) return 'INJOIGNABLE';
-      return 'ATTENTE';
+      // une réponse qui ne dit rien du paiement (404, 500, mot inconnu) n'est pas « en attente » : le callback peut alors trancher
+      return ['PENDING', 'INITIATED', 'PROCESSING', 'IN_PROGRESS'].includes(s) || [201, 202].includes(r.status) ? 'ATTENTE' : 'INJOIGNABLE';
     },
   };
 }
