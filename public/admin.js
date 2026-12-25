@@ -57,6 +57,12 @@ function tableau() {
     const r = el('tr'); r.append(el('td', quand(v.paye || v.cree)), el('td', NOMS[v.article] || v.article), el('td', v.email || 'Compte Apple'), el('td', numero(v.telephone)), el('td', nb(v.montant), 'n'), el('td', v.statut === 'PAYE' ? nb(v.net) : '', 'n'), el('td', v.statut === 'PAYE' && !v.montant ? '✔ Test' : ETATS[v.statut] || v.statut));
     const no = el('td', v.id);
     const d = el('td'); if (v.statut !== 'PAYE') { const b = el('button', 'Revérifier'); b.onclick = () => faire(b, async () => { const x = await appel(`/api/admin/ventes/${v.id}/verifier`, null, 'POST'); await ventes(); dire((x.statut === 'INJOIGNABLE' ? 'InTouch ne confirme pas à ce serveur' : `Commande ${v.id} : ${ETATS[x.statut]}`) + (x.detail ? `. Réponse d’InTouch : ${x.detail}` : ''), x.statut === 'INJOIGNABLE'); }); const c = el('button', 'Valider'); c.title = 'L’argent est arrivé mais InTouch ne le confirme pas'; c.onclick = () => { if (confirm(`As-tu bien reçu ${nb(v.montant)} FCFA pour cette commande ?\n${v.email || ''} ${numero(v.telephone)}\nLe joueur recevra : ${NOMS[v.article] || v.article}.`)) faire(c, async () => { await appel(`/api/admin/ventes/${v.id}/valider`, null, 'POST'); await ventes(); dire('Paiement validé. Le joueur le reçoit dans le jeu.'); }); }; d.append(b, ' ', c); }
+    const j = el('button', 'Retour InTouch'); d.append(' ', j);
+    j.onclick = () => faire(j, async () => {
+      if (r.nextSibling?.dataset?.journal) { r.nextSibling.remove(); return; }
+      const x = await appel(`/api/admin/ventes/${v.id}/journal`), l = el('tr'), c = el('td'), t = el('pre', x.journal || 'Rien de gardé pour cette commande (faite avant cette version). Clique « Revérifier », puis rouvre.');
+      l.dataset.journal = '1'; c.colSpan = 9; t.style.cssText = 'white-space:pre-wrap;word-break:break-all;margin:0;font-size:13px'; c.append(t); l.append(c); r.after(l);
+    });
     r.append(d, no); return r;
   }));
   $('reste').textContent = !liste.length ? 'Aucun paiement sur cette période.' : liste.length > 200 ? `200 lignes affichées sur ${nb(liste.length)}. Le fichier Excel les contient toutes.` : '';

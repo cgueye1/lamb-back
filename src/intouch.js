@@ -20,23 +20,25 @@ export function digest(defi, methode, chemin, utilisateur, motDePasse, cnonce = 
 }
 
 /** reglages() : les clés saisies dans la page admin. */
-export function intouch(lire) {
+export function intouch(lire, archiver = async () => {}) {
   const reglages = async () => {
     const c = await lire(), vide = ['agence', 'login_agent', 'password_agent', 'secure_code'].filter((k) => !c[k]);
     if (vide.length) throw new Error('clés InTouch à remplir dans la page admin : ' + vide.join(', '));
     return c;
   };
 
-  // (25-12-2026) essais à 1 F : la réponse ENTIÈRE est écrite dans les journaux, sans les clés. Jamais pour un vrai joueur (son numéro y serait).
+  // (25-12-2026) la réponse ENTIÈRE d'InTouch, sans les clés : gardée avec la commande (page admin), et dans les journaux pour les essais à 1 F
   const deja = new Map();
   const cacher = (t, c) => { for (const k of ['password_agent', 'secure_code', 'api_password', 'login_agent', 'api_username', 'agence']) if (c[k]) for (const x of [c[k], encodeURIComponent(c[k])]) t = t.replaceAll(x, '…'); return t.replace(/(\/api\/callback\/[^/\s"\\]+\\?\/)[0-9a-f]{32}/g, '$1…'); };
   async function noter(id, montant, titre, texte) {
-    if (montant > 1) return;
-    const t = cacher(String(texte), await lire()).slice(0, 4000);
-    if (deja.get(id + titre) === t) return;      // la même réponse n'est écrite qu'une fois
-    if (deja.size > 500) deja.clear();
-    deja.set(id + titre, t);
-    console.log(`[essai] ${id} | ${titre} | ${t || '(vide)'}`);
+    try {
+      const t = cacher(String(texte), await lire()).slice(0, 4000);
+      if (deja.get(id + titre) === t) return;      // la même réponse n'est écrite qu'une fois
+      if (deja.size > 2000) deja.clear();
+      deja.set(id + titre, t);
+      if (montant <= 1) console.log(`[essai] ${id} | ${titre} | ${t || '(vide)'}`);
+      await archiver(id, `${new Date().toISOString().slice(0, 19).replace('T', ' ')} | ${titre} | ${t || '(vide)'}`);
+    } catch (e) { console.warn(`[journal] ${id} : ${e.message}`); }      // jamais une raison de rater un paiement
   }
 
   let voie = '';           // les identifiants que la vérification accepte

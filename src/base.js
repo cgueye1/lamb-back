@@ -38,7 +38,7 @@ export async function ouvrir(acces, cleSecrete) {
   const pool = mysql.createPool({ ...acces, connectionLimit: 5, connectTimeout: 10000, charset: 'utf8mb4', decimalNumbers: true, enableKeepAlive: true });
   try { for (const t of TABLES) await pool.query(t); } catch (e) { await pool.end().catch(() => {}); throw e; }
   // colonnes ajoutées le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
-  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
+  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'ventes ADD COLUMN journal MEDIUMTEXT', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
     try { await pool.query(`ALTER TABLE ${a}`); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
   // références « lambji_… » : plus longues que les premières (25-12-2026)
   try { await pool.query(`ALTER TABLE ventes MODIFY id ${ID(40)}`); } catch (e) { await pool.end().catch(() => {}); throw e; }
@@ -65,6 +65,8 @@ export async function ouvrir(acces, cleSecrete) {
   return {
     q, fermer: () => pool.end(),
     vivante: () => q('SELECT 1'),
+    /** Tout ce qu'InTouch a répondu pour cette commande, pour la page admin. */
+    noter: (id, l) => q("UPDATE ventes SET journal = LEFT(CONCAT(COALESCE(journal, ''), ?), 60000) WHERE id = ?", [l + '\n', id]),
     vente: (id) => un('SELECT * FROM ventes WHERE id = ?', [id]),
     joueur: async (uid) => (await un(JOUEUR, [uid])) || { magal: 0, argent: 0, sansPubJusqua: 0, rpJusqua: 0, cadeau: 0 },
     async reglage(nom) {

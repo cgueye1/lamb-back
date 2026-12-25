@@ -134,6 +134,11 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     const u = await admin(req);
     let x;
     if (m === 'GET' && ch === 'stats') return base.stats(...periode(url));
+    if (m === 'GET' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/journal$/.exec(ch))) {
+      const v = await base.vente(x[1]);
+      if (!v) throw new Refus(404, 'Commande inconnue');
+      return { journal: v.journal || '' };
+    }
     if (m === 'GET' && ch === 'ventes') return { ventes: await base.ventes(...periode(url)) };
     if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/valider$/.exec(ch))) {      // l'argent est arrivé, InTouch ne le confirme pas
       if (!await base.vente(x[1])) throw new Refus(404, 'Commande inconnue');

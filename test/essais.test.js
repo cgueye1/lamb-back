@@ -31,7 +31,7 @@ async function monde() {
   const regler = async (x) => base.regler('intouch', { ...await base.reglage('intouch'), ...x });
   await regler({ agence: 'AG', login_agent: 'l+1', password_agent: 'p&2', secure_code: 'SECRET-S', url_paiement: u + '/v1', url_statut: u + '/sec' });
   const qui = async (j) => { if (!j.startsWith('ok-')) throw new Error(); return { uid: j.slice(3), email: j.slice(3) + '@y.z', verifie: j !== 'ok-fauxchef' }; };
-  const s = serveur({ base, intouch: intouch(() => base.reglage('intouch')), qui, env: { SITE_URL: 'https://site', ADMIN_EMAILS: 'Chef@y.z, fauxchef@y.z' }, horloge: () => t });
+  const s = serveur({ base, intouch: intouch(() => base.reglage('intouch'), base.noter), qui, env: { SITE_URL: 'https://site', ADMIN_EMAILS: 'Chef@y.z, fauxchef@y.z' }, horloge: () => t });
   const moi = await ecouter(s.http);
   const api = async (c, { j, b, m } = {}) => { const r = await fetch(moi + c, { method: m || (b ? 'POST' : 'GET'), headers: j ? { Authorization: 'Bearer ok-' + j } : {}, body: b && (typeof b === 'string' ? b : JSON.stringify(b)) }); return { c: r.status, ...(await r.json()) }; };
   return { it, s, api, moi, regler, avance: (ms) => { t += ms; }, fin: () => { faux.close(); s.http.close(); faux.closeAllConnections(); s.http.closeAllConnections(); } };
@@ -231,4 +231,13 @@ test('journal des essais : réponse entière à 1 F, une fois, sans les clés ; 
     await it.noter('c1', 1, 'CALLBACK', t); await it.noter('c1', 1, 'CALLBACK', t); await it.noter('c2', 105, 'CALLBACK', t);
   } finally { console.log = vrai; }
   assert.equal(dits.length, 1); assert.match(dits[0], /"status":"FAILED","message":"solde"/); assert.ok(!/SECRET99|a{32}/.test(dits[0]));
+});
+essai('le retour entier d’InTouch est gardé avec la commande ; le joueur est crédité sans que son téléphone demande rien', async (w) => {
+  const p = await payer(w, 'awa', 'magal_2'); w.it.etat[p.commande] = [400, { status: 'BAD_REQUEST', message: 'xyz' }];
+  await w.api(rappel(w), { b: { service_id: 'SN', status: 'SUCCESSFUL', partner_transaction_id: p.commande, gu_transaction_id: 'GU9' } });
+  assert.equal((await base.vente(p.commande)).statut, 'PAYE');
+  const q = await payer(w, 'awa', 'magal_2'); w.it.etat[q.commande] = [400, { status: 'BAD_REQUEST', message: 'xyz' }]; await w.api(`/api/admin/ventes/${q.commande}/verifier`, { j: 'chef', m: 'POST' });
+  const l = (id, j) => w.api(`/api/admin/ventes/${id}/journal`, { j });
+  assert.match((await l(p.commande, 'chef')).journal, /CRÉATION[^]*CALLBACK[^]*GU9/); assert.match((await l(q.commande, 'chef')).journal, /VÉRIFICATION[^]*xyz/);
+  assert.notEqual((await l(p.commande, 'awa')).c, 200);
 });
