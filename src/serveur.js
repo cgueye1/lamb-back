@@ -106,6 +106,10 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     if (!u.verifie || !admins.includes(u.email.toLowerCase())) throw new Refus(403, 'Ce compte n’est pas administrateur');
     return u;
   }
+  /** Mode test : seulement pour un compte administrateur, sinon tout le monde aurait des achats gratuits. */
+  const testeur = async (u) => u.verifie && admins.includes(u.email.toLowerCase()) && (await base.reglage('intouch')).mode_test === true;
+  /** Un testeur voit tous les articles, même boutique fermée. */
+  const enVente = async (essai) => { const c = await base.reglage('boutique'); return essai ? { ...c, ouverte: true, euros_sans_pub_30: c.euros_sans_pub_30 || 2.99 } : c; };
   function periode(url) {
     const [du, au] = ['du', 'au'].map((k) => url.searchParams.get(k)), D = /^\d{4}-\d\d-\d\d$/;
     if (!D.test(du) || !D.test(au) || Number.isNaN(Date.parse(du)) || Number.isNaN(Date.parse(au)) || du > au) throw new Refus(400, 'Dates : du=AAAA-MM-JJ et au=AAAA-MM-JJ');
@@ -134,7 +138,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       return ch === 'intouch' ? vueIntouch() : ch === 'boutique' ? vueBoutique() : base.reglage('jeu');
     }
     if (m === 'POST' && ch === 'intouch/essai') {
-      try { return { repond: (await intouch.statut(`${horloge()}000`, 0)) !== 'INJOIGNABLE' }; } catch (e) { throw new Refus(400, e.message); }
+      try { const s = await intouch.statut(`${horloge()}000`, 0); return { repond: s !== 'INJOIGNABLE', code: intouch.codeStatut || 0 }; } catch (e) { throw new Refus(400, e.message); }
     }
     if (m === 'GET' && ch === 'infos') return { enAttente: (await base.enAttente()).length };
     if (m === 'GET' && ch === 'sauvegarde') {
@@ -150,20 +154,28 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     let x;
     if (ch.startsWith('/api/admin/')) return espaceAdmin(req, res, url, ch.slice(11), m);
     if (m === 'GET' && ch === '/sante') { await base.vivante(); return { ok: true }; }
-    if (m === 'GET' && ch === '/api/reglages') return base.reglage('jeu');
+    // magal_web : sur Android, le jeu ne fait payer le Magal que si le joueur peut l'acheter ici
+    if (m === 'GET' && ch === '/api/reglages') return { ...await base.reglage('jeu'), magal_web: articles(await base.reglage('boutique')).some((a) => a.id === 'magal_2') };
     if (m === 'GET' && ch === '/api/boutique') {
-      return { articles: articles(await base.reglage('boutique')).map(({ id, nom, texte, prix }) => ({ id, nom, texte, prix })), firebase: { apiKey: env.FIREBASE_WEB_API_KEY, authDomain: `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: env.FIREBASE_PROJECT_ID } };
+      const essai = req.headers.authorization ? await joueur(req).then(testeur).catch(() => false) : false;
+      return { essai, articles: articles(await enVente(essai)).map(({ id, nom, texte, prix }) => ({ id, nom, texte, prix })), firebase: { apiKey: env.FIREBASE_WEB_API_KEY, authDomain: `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: env.FIREBASE_PROJECT_ID } };
     }
     if (m === 'POST' && ch === '/api/paiements') {
       const u = await joueur(req), d = await corps(req);
-      const c = await base.reglage('boutique'), a = articles(c).find((k) => k.id === d.article);
+      const essai = await testeur(u), c = await enVente(essai), a = articles(c).find((k) => k.id === d.article);
       if (!a) throw new Refus(400, 'Article inconnu');
       const tel = telephone(d.telephone);
       if (!tel) throw new Refus(400, 'Numéro Wave invalide (exemple : 77 123 45 67)');
       const t = horloge(), l = (essais.get(u.uid) || []).filter((h) => t - h < 3600000);
-      if (l.length >= 8) throw new Refus(429, 'Trop d’essais. Réessaie dans une heure.');
+      if (l.length >= 8 && !essai) throw new Refus(429, 'Trop d’essais. Réessaie dans une heure.');
       essais.set(u.uid, [...l, t]);
       const id = `${t}${randomInt(100, 1000)}`, jeton = randomBytes(16).toString('hex');
+      if (essai) {
+        await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant: 0, net: 0, cree: t, jeton });
+        await base.crediter(id, t);
+        console.log(`[test] ${id} acceptée sans InTouch : ${a.id}`);
+        return { commande: id, lien: `${site}/?commande=${id}` };
+      }
       // écrite avant d'appeler InTouch : un paiement n'est jamais perdu
       await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant: a.prix, net: net(a.prix, c.commission), cree: t, jeton });
       vus.set(id, t);
@@ -191,7 +203,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       const s = horloge() - (vus.get(v.id) || 0) > 4000 ? await verifier(v) : 'ATTENTE';
       return { statut: s === 'INJOIGNABLE' ? 'ATTENTE' : s };
     }
-    if (m === 'GET' && ch === '/api/moi') return base.joueur((await joueur(req)).uid);
+    if (m === 'GET' && ch === '/api/moi') { const u = await joueur(req); return { ...await base.joueur(u.uid), essai: await testeur(u) }; }
     if (m === 'POST' && ch === '/api/moi/utiliser') {
       const u = await joueur(req), d = await corps(req);
       if (!['magal', 'argent'].includes(d.quoi) || !/^[A-Za-z0-9-]{8,64}$/.test(d.cle || '')) throw new Refus(400, 'Demande invalide');

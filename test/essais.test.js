@@ -16,15 +16,16 @@ const ecouter = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http
 /** Un faux InTouch, au format vu dans le code de BTP Cloud. */
 async function monde() {
   for (const t of ['ventes', 'joueurs', 'prises', 'reglages']) await base.q(`DELETE FROM ${t}`);
-  const it = { recu: [], etat: {}, refuse: false, defi: false };
+  const it = { recu: [], etat: {}, refuse: false, defi: false, lien: 'https://pay.wave.com/c/x' };
   const faux = http.createServer(async (q, r) => {
     let t = ''; for await (const m of q) t += m;
     const b = JSON.parse(t || '{}'); it.recu.push({ m: q.method, url: q.url, auth: q.headers.authorization, b });
     const rep = (c, o, h = {}) => { r.writeHead(c, { 'Content-Type': 'application/json', ...h }); r.end(JSON.stringify(o)); };
+    if (q.url.endsWith('/check_status') && it.accepte && q.headers.authorization !== 'Basic ' + Buffer.from(it.accepte).toString('base64')) return rep(401, {});
     if (q.url.endsWith('/check_status')) return rep(...(it.etat[b.partner_transaction_id] ?? [201, { status: 'PENDING' }]));
     if (it.defi && !q.headers.authorization) return rep(401, {}, { 'WWW-Authenticate': 'Digest realm="gu", nonce="abc", qop="auth"' });
     if (it.refuse) return rep(300, { status: 300, detailMessage: 'Request invalid' });
-    rep(200, { status: 'INITIATED', idFromGU: 'GU1', payment_url: 'https://pay.wave.com/c/x' });
+    rep(200, { status: 'INITIATED', idFromGU: 'GU1', payment_url: it.lien });
   });
   const u = await ecouter(faux); let t = Date.UTC(2026, 11, 25, 10);
   const regler = async (x) => base.regler('intouch', { ...await base.reglage('intouch'), ...x });
@@ -106,6 +107,8 @@ essai('admin : fermé aux autres, secrets jamais rendus, prix et boutons changé
   assert.equal((await put('boutique', { commission: 3, euros_sans_pub_30: 2.99 })).articles.length, 4); assert.equal((await w.api('/api/boutique')).articles[0].prix, 670);
   for (const b of [{ commission: 90 }, { commission: '2' }, { euros_magal_2: -1 }, { arrondi: 0 }, { inconnu: 1 }, { arrondi: 2.5 }]) assert.equal((await put('boutique', b)).c, 400);
   await put('jeu', { pubs_actives: false }); assert.equal((await w.api('/api/reglages')).pubs_actives, false);
+  assert.equal((await w.api('/api/reglages')).magal_web, true); await put('boutique', { ouverte: false }); await put('jeu', { tout_gratuit: true });
+  { const r = await w.api('/api/reglages'); assert.deepEqual([r.magal_web, r.tout_gratuit], [false, true]); } await put('boutique', { ouverte: true });
   const i = await put('intouch', { login_agent: 'nouveau', secure_code: '' }); assert.ok(!JSON.stringify(i).includes('SECRET-S') && !JSON.stringify(i).includes('nouveau')); assert.ok(i.remplis.includes('secure_code'));
   const c = await base.reglage('intouch'); assert.deepEqual([c.login_agent, c.secure_code], ['nouveau', 'SECRET-S']);
   assert.equal((await put('intouch', { url_statut: 'https://pirate.example/gutouch.net/' })).c, 400);
@@ -122,4 +125,26 @@ essai('le jeu prend ses achats une seule fois, même en double ; le mois sans pu
   const t = Date.UTC(2026, 0, 1);
   for (const id of ['1', '2']) { await base.creer({ id, uid: 'x', email: '', article: 'sans_pub_30', gain: '{"jours":30}', montant: 1, net: 1, cree: t, jeton: '' }); await base.crediter(id, t); }
   assert.equal((await base.joueur('x')).sansPubJusqua, t + 60 * 86400000);
+});
+essai('mode test : accepté sans InTouch, pour l’administrateur seulement, hors du chiffre d’affaires', async (w) => {
+  await base.regler('boutique', { ...await base.reglage('boutique'), ouverte: false });
+  assert.equal((await payer(w, 'chef', 'magal_2')).c, 400);
+  assert.equal((await w.api('/api/admin/intouch', { j: 'chef', m: 'PUT', b: { mode_test: true } })).mode_test, true);
+  const avant = w.it.recu.length, p = await payer(w, 'chef', 'magal_2'); assert.equal(p.lien, 'https://site/?commande=' + p.commande);
+  await payer(w, 'chef', 'sans_pub_30'); assert.equal(w.it.recu.length, avant);
+  const m = await w.api('/api/moi', { j: 'chef' }); assert.deepEqual([m.magal, m.essai, m.sansPubJusqua > 0], [2, true, true]);
+  assert.equal((await payer(w, 'awa', 'magal_2')).c, 400); assert.equal((await payer(w, 'fauxchef', 'magal_2')).c, 400); assert.equal((await w.api('/api/moi', { j: 'awa' })).essai, false);
+  assert.equal((await w.api('/api/boutique')).articles.length, 0); assert.equal((await w.api('/api/boutique', { j: 'chef' })).articles.length, 4); assert.equal((await w.api('/api/boutique', { j: 'awa' })).articles.length, 0);
+  assert.equal((await w.api('/api/admin/stats?du=2026-12-25&au=2026-12-25', { j: 'chef' })).nombre, 0);
+});
+essai('lien profond wave:// accepté, un autre lien refusé', async (w) => {
+  w.it.lien = 'wave://capture/https://pay.wave.com/c/x'; assert.equal((await payer(w, 'awa', 'magal_2')).lien, w.it.lien);
+  w.it.lien = 'javascript:alert(1)'; assert.equal((await payer(w, 'awa', 'magal_2')).c, 502);
+});
+essai('vérification : identifiants refusés, les suivants sont essayés puis gardés', async (w) => {
+  await w.regler({ api_username: 'U', api_password: 'P' }); const p = await payer(w, 'awa', 'magal_2'); w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL' }];
+  w.it.accepte = 'personne:rien'; await w.api(rappel(w), { b: {} }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 0);
+  w.it.accepte = 'U:P'; await w.api(rappel(w), { b: {} }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 2);
+  const l = w.it.recu.filter((x) => x.url.endsWith('/check_status')).at(-1).b; assert.deepEqual([l.login_api, l.password_api], ['l+1', 'p&2']);
+  const n = w.it.recu.length; assert.equal((await w.api('/api/admin/intouch/essai', { j: 'chef', m: 'POST' })).repond, true); assert.equal(w.it.recu.length, n + 1);
 });

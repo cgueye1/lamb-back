@@ -5,7 +5,7 @@ const dates = ['du', 'au'].map((name) => ({ name, in: 'query', required: true, s
 const op = (tag, summary, x = {}) => ({ tags: [tag], summary, responses: { 200: { description: 'OK' }, 400: { description: 'Demande invalide' }, 401: { description: 'Pas connecté' } }, ...x });
 const libre = { security: [] };
 const boutique = o({ ouverte: B, commission: N, arrondi: N, euros_magal_2: N, euros_sac_petit: N, euros_sac_grand: N, euros_sans_pub_30: N });
-const jeu = o({ boutique_active: B, magal_payant: B, abonnement_actif: B, pubs_actives: B, pubs_combats: N });
+const jeu = o({ boutique_active: B, magal_payant: B, abonnement_actif: B, pubs_actives: B, pubs_combats: N, tout_gratuit: B });
 const intouch = o(Object.fromEntries(['agence', 'login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password', 'partenaire', 'url_paiement', 'url_statut', 'service_wave'].map((k) => [k, T])));
 
 export const openapi = {
@@ -16,7 +16,7 @@ export const openapi = {
   paths: {
     '/sante': { get: op('Public', 'Le serveur marche-t-il ?', libre) },
     '/api/boutique': { get: op('Public', 'Articles en vente et prix en FCFA', libre) },
-    '/api/reglages': { get: op('Public', 'Boutons à distance, lus par le jeu', libre) },
+    '/api/reglages': { get: op('Public', 'Boutons à distance, lus par le jeu, et magal_web : les Magal sont-ils en vente sur le site ?', libre) },
     '/api/paiements': { post: op('Joueur', 'Créer un paiement Wave (rend le lien Wave)', { requestBody: j(o({ article: T, telephone: T }), { article: 'magal_2', telephone: '771234567' }) }) },
     '/api/paiements/{commande}': { get: op('Joueur', 'Où en est ce paiement', { parameters: [{ name: 'commande', in: 'path', required: true, schema: T }] }) },
     '/api/moi': { get: op('Joueur', 'Ce que le joueur a acheté et pas encore pris') },

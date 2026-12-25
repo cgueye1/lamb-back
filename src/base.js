@@ -10,9 +10,10 @@ const BOUTIQUE = { ouverte: true, commission: 2, arrondi: 5, euros_magal_2: 0.99
 const INTOUCH = {
   agence: '', login_agent: '', password_agent: '', secure_code: '', api_username: '', api_password: '', partenaire: 'Lamb Ji',
   url_paiement: 'https://api.gutouch.com/dist/api/touchpayapi/v1', url_statut: 'https://apidist.gutouch.net/apidist/sec', service_wave: 'SNPAIEMENTWAVE',
+  mode_test: false,      // les achats des administrateurs sont acceptés sans passer par InTouch (montant 0)
 };
 // Les boutons à distance, lus par le jeu.
-const JEU = { boutique_active: true, magal_payant: true, abonnement_actif: true, pubs_actives: true, pubs_combats: 2 };
+const JEU = { boutique_active: true, magal_payant: true, abonnement_actif: true, pubs_actives: true, pubs_combats: 2, tout_gratuit: false };
 export const DEPART = { boutique: BOUTIQUE, intouch: INTOUCH, jeu: JEU };
 export const SECRETS = ['login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password'];
 
@@ -84,7 +85,7 @@ export async function ouvrir(acces, cleSecrete) {
       return { pris: n, joueur: j };
     }),
     async stats(du, au) {
-      const p = [Date.parse(du), Date.parse(au) + JOUR], S = 'COUNT(*) nombre, COALESCE(SUM(montant), 0) total, COALESCE(SUM(net), 0) net', W = "FROM ventes WHERE statut = 'PAYE' AND paye >= ? AND paye < ?";
+      const p = [Date.parse(du), Date.parse(au) + JOUR], S = 'COUNT(*) nombre, COALESCE(SUM(montant), 0) total, COALESCE(SUM(net), 0) net', W = "FROM ventes WHERE montant > 0 AND statut = 'PAYE' AND paye >= ? AND paye < ?";
       return {
         du, au, ...await un(`SELECT ${S}, COUNT(DISTINCT uid) joueurs ${W}`, p),
         jours: await q(`SELECT DATE_FORMAT(DATE_ADD('1970-01-01 00:00:00', INTERVAL FLOOR(paye / 1000) SECOND), '%Y-%m-%d') jour, ${S} ${W} GROUP BY jour ORDER BY jour`, p),

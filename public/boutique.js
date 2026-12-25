@@ -12,6 +12,9 @@ async function solde() {
 async function suivre(id, annule) {
   if (suivi) return;
   suivi = true;
+  try { await regarder(id, annule); } finally { suivi = false; }
+}
+async function regarder(id, annule) {
   dire('Vérification du paiement…');
   for (let k = 0; k < 40; k++) {
     let s = 'ATTENTE';
@@ -28,23 +31,30 @@ async function compte(u) {
   if (!u) return;
   $('compte').textContent = u.email || u.displayName || '';
   const q = new URLSearchParams(location.search), id = q.get('commande');
-  try { await solde(); if (/^\d{10,20}$/.test(id || '')) await suivre(id, q.has('annule')); } catch (e) { dire(e.message); }
+  try { montrer(await appel('/api/boutique')); await solde(); if (/^\d{10,20}$/.test(id || '')) await suivre(id, q.has('annule')); } catch (e) { dire(e.message); }
 }
-try {
-  const b = await demarrer(compte);
+function montrer(b) {
+  $('essai').hidden = !b.essai; $('articles').replaceChildren();
   b.articles.forEach((a, i) => {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), n = document.createElement('b'), t = document.createElement('small'), p = document.createElement('b');
     l.className = 'a'; r.type = 'radio'; r.name = 'article'; r.value = a.id; r.checked = i === 0;
     n.textContent = a.nom; t.textContent = a.texte; p.textContent = fcfa(a.prix); p.className = 'p';
     s.append(n, t); l.append(r, s, p); $('articles').append(l);
   });
-} catch { dire('La boutique ne répond pas. Réessaie dans un moment.'); }
+}
+try { const b = await demarrer(compte); if (!$('articles').children.length) montrer(b); } catch { dire('La boutique ne répond pas. Réessaie dans un moment.'); }
 
 $('connexion').onclick = async () => { dire(''); try { await entrer(); } catch { dire('Connexion non terminée. Réessaie.'); } };
 $('sortir').onclick = sortir;
 $('achat').onsubmit = async (e) => {
   e.preventDefault(); dire(''); $('payer').disabled = true;
-  try { location.href = (await appel('/api/paiements', { article: new FormData(e.target).get('article'), telephone: $('tel').value })).lien; }
+  try {
+    const r = await appel('/api/paiements', { article: new FormData(e.target).get('article'), telephone: $('tel').value });
+    // le lien ouvre souvent l'application Wave sans quitter cette page : la commande reste dans l'adresse et la page suit le paiement elle-même
+    history.replaceState(null, '', '/?commande=' + r.commande);
+    location.href = r.lien;
+    setTimeout(() => { $('payer').disabled = false; suivre(r.commande); }, 4000);
+  }
   catch (x) { dire(x.message); $('payer').disabled = false; }
 };
 addEventListener('pageshow', () => { $('payer').disabled = false; });

@@ -1,5 +1,7 @@
 # Lamb Ji : boutique web, paiement Wave et gestion
 
+**Utilisation de tous les jours : voir [GUIDE.md](GUIDE.md).**
+
 Node.js 22 + MySQL. Séparé de BTP Cloud. Le serveur demande **toujours** la confirmation à InTouch avant d'ajouter un achat.
 
 | Adresse | Pour |
