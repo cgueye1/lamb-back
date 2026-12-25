@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { SignJWT, generateKeyPair } from 'jose';
 import { DEPART, ouvrir } from '../src/base.js';
-import { articles, net, prixClient } from '../src/articles.js';
+import { articles, net, prixClient, prixPourNet } from '../src/articles.js';
 import { connexion } from '../src/connexion.js';
 import { digest, intouch } from '../src/intouch.js';
 import { serveur, telephone } from '../src/serveur.js';
@@ -118,7 +118,7 @@ essai('admin : fermé aux autres, secrets jamais rendus, prix et boutons changé
   const autre = await ouvrir(acces, 'y'.repeat(32)); await assert.rejects(autre.reglage('intouch'), /CLE_SECRETE/); await autre.fermer();
 });
 essai('le jeu prend ses achats une seule fois, même en double ; le mois sans pub s’ajoute', async (w) => {
-  await base.q("INSERT INTO joueurs VALUES ('awa', 2, 50000, 0)");
+  await base.q("INSERT INTO joueurs (uid, magal, argent) VALUES ('awa', 2, 50000)");
   const u = (quoi, cle) => w.api('/api/moi/utiliser', { j: 'awa', b: { quoi, cle } });
   assert.deepEqual((await Promise.all([1, 2, 3].map(() => u('argent', 'cle-00001')))).map((x) => x.pris), [50000, 50000, 50000]); assert.equal((await u('argent', 'cle-00002')).pris, 0);
   assert.equal((await u('magal', 'cle-00003')).pris, 1); assert.equal((await u('magal', 'cle-00003')).magal, 1); await u('magal', 'cle-00004'); assert.equal((await u('magal', 'cle-00005')).pris, 0);
@@ -135,7 +135,7 @@ essai('mode test : accepté sans InTouch, pour l’administrateur seulement, hor
   await payer(w, 'chef', 'sans_pub_30'); assert.equal(w.it.recu.length, avant);
   const m = await w.api('/api/moi', { j: 'chef' }); assert.deepEqual([m.magal, m.essai, m.sansPubJusqua > 0], [2, true, true]);
   assert.equal((await payer(w, 'awa', 'magal_2')).c, 400); assert.equal((await payer(w, 'fauxchef', 'magal_2')).c, 400); assert.equal((await w.api('/api/moi', { j: 'awa' })).essai, false);
-  assert.equal((await w.api('/api/boutique')).articles.length, 0); assert.equal((await w.api('/api/boutique', { j: 'chef' })).articles.length, 4); assert.equal((await w.api('/api/boutique', { j: 'awa' })).articles.length, 0);
+  assert.equal((await w.api('/api/boutique')).articles.length, 0); assert.equal((await w.api('/api/boutique', { j: 'chef' })).articles.length, 5); assert.equal((await w.api('/api/boutique', { j: 'awa' })).articles.length, 0);
   assert.equal((await w.api('/api/admin/stats?du=2026-12-25&au=2026-12-25', { j: 'chef' })).nombre, 0);
 });
 essai('lien profond wave:// accepté, un autre lien refusé', async (w) => {
@@ -154,7 +154,7 @@ essai('comptes de test : vrai paiement à 1 F, ajout et suppression, prix normal
   assert.equal((await t('POST', { email: 'a@b.c' }, 'awa')).c, 403); assert.equal((await t('POST', { email: 'pas une adresse' })).c, 400); assert.equal((await t('PUT', { prix: 0 })).c, 400);
   assert.deepEqual((await t('POST', { email: ' Test@Y.zz ' })).emails, ['test@y.zz']);
   await base.regler('testeurs', { emails: ['test@y.z', 'fauxchef@y.z'], prix: 1 }); await base.regler('boutique', { ...await base.reglage('boutique'), ouverte: false });
-  assert.deepEqual((await w.api('/api/boutique', { j: 'test' })).articles.map((a) => a.prix), [1, 1, 1, 1]); assert.equal((await payer(w, 'awa', 'magal_2')).c, 400); assert.equal((await payer(w, 'fauxchef', 'magal_2')).c, 400);
+  assert.deepEqual((await w.api('/api/boutique', { j: 'test' })).articles.map((a) => a.prix), [1, 1, 1, 1, 1]); assert.equal((await payer(w, 'awa', 'magal_2')).c, 400); assert.equal((await payer(w, 'fauxchef', 'magal_2')).c, 400);
   const p = await payer(w, 'test', 'sac_grand'); assert.equal(w.it.recu.at(-1).b.amount, 1); assert.equal((await w.api('/api/moi', { j: 'test' })).argent, 0);
   w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 1 }]; await w.api(rappel(w), { b: {} });
   const m = await w.api('/api/moi', { j: 'test' }); assert.deepEqual([m.argent, m.essai], [300000, true]);
@@ -169,4 +169,28 @@ essai('compte Apple sans adresse : paiement possible, un Magal pris à la fois',
 essai('payé depuis le jeu : la page de retour ramène dans le jeu', async (w) => {
   await w.api('/api/paiements', { j: 'awa', b: { article: 'magal_2', telephone: '771234567', jeu: true } });
   const i = w.it.recu.at(-1).b.additionnalInfos; assert.ok(i.return_url.endsWith('&jeu=1') && i.cancel_url.endsWith('&annule=1&jeu=1'));
+});
+essai('monde RP : 100 F nets, un mois, prix et durée réglables, fermé seulement si on peut acheter', async (w) => {
+  const put = (c, b) => w.api('/api/admin/' + c, { j: 'chef', m: 'PUT', b }), moi = (j = 'awa') => w.api('/api/moi', { j }), J = 86400000, t0 = Date.UTC(2026, 11, 25, 10);
+  const v = await w.api('/api/admin/rp', { j: 'chef' }); assert.deepEqual([v.payant, v.prix_net, v.jours, v.prix, v.actifs], [true, 100, 30, 105, 0]); assert.ok(v.net >= 100);
+  let m = await moi(); assert.deepEqual([m.rpRequis, m.rpJusqua], [true, 0]);
+  const p = await payer(w, 'awa', 'acces_rp'); assert.equal(w.it.recu.at(-1).b.amount, 105); assert.equal((await moi()).rpJusqua, 0);
+  w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 105 }]; await Promise.all([1, 2, 3].map(() => w.api(rappel(w), { b: {} })));
+  m = await moi(); assert.deepEqual([m.rpJusqua, m.sansPubJusqua, m.magal], [t0 + 30 * J, 0, 0]); assert.equal((await w.api('/api/admin/rp', { j: 'chef' })).actifs, 1);
+  const n = await put('rp', { prix_net: 500, jours: 7 }); assert.ok(n.net >= 500); assert.equal(n.prix, 515);
+  const q = await payer(w, 'awa', 'acces_rp'); w.it.etat[q.commande] = [200, {}]; await w.api(rappel(w), { b: {} }); assert.equal((await moi()).rpJusqua, t0 + 37 * J);      // les jours s'ajoutent
+  for (const b of [{ prix_net: 0 }, { jours: 0 }, { jours: 1.5 }, { payant: 'non' }, { autre: 1 }]) assert.equal((await put('rp', b)).c, 400);
+  assert.equal((await w.api('/api/admin/rp', { j: 'awa' })).c, 403);
+  await put('boutique', { ouverte: false }); assert.equal((await moi('autre')).rpRequis, false); await base.regler('testeurs', { emails: ['autre@y.z'], prix: 1 }); assert.equal((await moi('autre')).rpRequis, true);
+  await put('boutique', { ouverte: true }); await put('jeu', { tout_gratuit: true }); assert.equal((await moi()).rpRequis, false); await put('jeu', { tout_gratuit: false });
+  await put('rp', { payant: false }); assert.equal((await moi()).rpRequis, false); assert.equal((await payer(w, 'awa', 'acces_rp')).c, 400); assert.equal((await moi()).rpJusqua, t0 + 37 * J);
+  for (const c of [0, 1, 2, 3.5]) for (const x of [1, 99, 100, 1000, 2500]) assert.ok(prixPourNet(x, c) * (1 - c / 100) >= x - 1e-6);
+});
+essai('Magal offert : une seule fois par compte, nombre réglable', async (w) => {
+  const c = (j) => w.api('/api/moi/cadeau', { j, m: 'POST' }), regle = (b) => w.api('/api/admin/rp', { j: 'chef', m: 'PUT', b });
+  assert.equal((await c()).c, 401); assert.deepEqual([(await w.api('/api/moi', { j: 'awa' })).cadeau, (await w.api('/api/moi', { j: 'awa' })).magal], [1, 0]);      // rien sans que le jeu le demande
+  assert.deepEqual((await Promise.all([1, 2, 3, 4].map(() => c('awa')))).map((x) => [x.magal, x.cadeau]), Array(4).fill([1, 0]));
+  assert.equal((await w.api('/api/moi/utiliser', { j: 'awa', b: { quoi: 'magal', cle: 'cle-00001' } })).pris, 1); assert.equal((await c('awa')).magal, 0);      // fait : pas redonné
+  const p = await payer(w, 'awa', 'magal_2'); w.it.etat[p.commande] = [200, {}]; await w.api(rappel(w), { b: {} }); assert.deepEqual([(await c('awa')).magal, (await w.api('/api/moi', { j: 'awa' })).cadeau], [2, 0]);
+  assert.equal((await regle({ magal_offerts: 11 })).c, 400); await regle({ magal_offerts: 0 }); assert.equal((await c('modou')).magal, 0); await regle({ magal_offerts: 3 }); assert.equal((await c('modou')).magal, 3); assert.equal((await c('awa')).magal, 2);
 });

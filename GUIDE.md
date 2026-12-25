@@ -60,6 +60,21 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 - **Boutique Android ouverte**, décochée : plus aucun article en vente. Les paiements déjà commencés sont quand même suivis.
 - Les prix changent tout de suite, sans redéployer. Les prix iPhone, eux, se changent dans App Store Connect.
 
+## Onglet Monde RP
+
+Lu à partir de **Android 77** et **iOS 1.53**. L'arène reste gratuite. **Au Sénégal**, le joueur paie par Wave pour entrer dans le monde RP. Ailleurs, l'entrée est libre.
+
+| Réglage | Effet |
+|---|---|
+| Monde RP payant au Sénégal | décoché : entrée libre pour tous |
+| Ce que tu veux recevoir | 100 FCFA par défaut. La commission InTouch s'ajoute : le joueur paie **105 FCFA**, il te reste 103 FCFA |
+| Durée de l'accès | 30 jours par défaut |
+| Magal offerts | 1 par défaut, donné **une seule fois** à chaque joueur du Sénégal, même s'il réinstalle le jeu. 0 = aucun |
+
+- L'accès ne se renouvelle pas tout seul : à la fin, le jeu redemande de payer. La carrière du joueur est gardée.
+- Un nouveau prix ou une nouvelle durée ne change pas les accès déjà payés.
+- Si la **Boutique Android** est fermée (onglet Prix) ou si **Tout gratuit** est coché, le monde RP est ouvert à tous : le jeu ne bloque jamais un joueur qui ne peut pas payer.
+
 ## Onglet Boutons du jeu
 
 > Lus à partir de **iOS 1.53** et **Android 76**, à chaque lancement, au retour dans le jeu et toutes les 30 minutes. Les versions plus anciennes ne les lisent pas.
@@ -73,7 +88,7 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 | Pubs qui interrompent | décoché : plus de pubs entre les combats ni de bannière. La pub du Thioumikay reste |
 | Combats entre deux pubs | 2 = une pub tous les 2 combats |
 
-**Le Magal est payant dès la première fois**, sur iPhone et sur Android. Sur Android, garde donc la **Boutique Android** ouverte quand l'Android 77 est publié : sinon personne ne peut acheter de Magal.
+**Au Sénégal, le premier Magal est offert** (onglet Monde RP), les suivants sont payants. Ailleurs, il est payant dès la première fois. Sur Android, garde donc la **Boutique Android** ouverte quand l'Android 77 est publié : sinon personne ne peut acheter de Magal.
 
 Les abonnés restent toujours sans pub.
 

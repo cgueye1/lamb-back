@@ -3,7 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { articles, net } from './articles.js';
+import { articles, net, prixPourNet } from './articles.js';
 import { DEPART, JOUR, SECRETS, jourDe } from './base.js';
 import { openapi } from './openapi.js';
 
@@ -15,7 +15,7 @@ export function telephone(t) {
   return /^7\d{8}$/.test(n) ? n : null;
 }
 
-const BORNES = { commission: [0, 30], arrondi: [1, 100], pubs_combats: [1, 20] };
+const BORNES = { commission: [0, 30], arrondi: [1, 100], pubs_combats: [1, 20], prix_net: [1, 100000], jours: [1, 366], magal_offerts: [0, 10] };
 /** Ne garde que les réglages connus, du bon type et dans des bornes raisonnables. */
 function controler(nom, d, avant) {
   const v = { ...avant };
@@ -24,7 +24,7 @@ function controler(nom, d, avant) {
     if (!(k in DEPART[nom])) throw new Refus(400, `Réglage inconnu : ${k}`);
     if (typeof x !== t) throw new Refus(400, `Valeur invalide : ${k}`);
     if (t === 'number') { const [a, b] = BORNES[k] || [0, 200]; if (!(x >= a && x <= b)) throw new Refus(400, `${k} : entre ${a} et ${b}`); }
-    if (['arrondi', 'pubs_combats'].includes(k) && !Number.isInteger(x)) throw new Refus(400, `${k} : nombre entier`);
+    if (['arrondi', 'pubs_combats', 'prix_net', 'jours', 'magal_offerts'].includes(k) && !Number.isInteger(x)) throw new Refus(400, `${k} : nombre entier`);
     if (t === 'string') {
       const s = x.trim();
       if (SECRETS.includes(k) && !s) continue;                     // vide = inchangé
@@ -112,6 +112,10 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   const petitPrix = async (u) => { if (!u.verifie) return 0; const c = await base.reglage('testeurs'); return c.emails.includes(u.email.toLowerCase()) ? c.prix : 0; };
   /** Un testeur voit tous les articles, même boutique fermée. */
   const enVente = async (essai) => { const c = await base.reglage('boutique'); return essai ? { ...c, ouverte: true, euros_sans_pub_30: c.euros_sans_pub_30 || 2.99 } : c; };
+  const enRayon = async (essai) => { const c = await enVente(essai); return { c, l: articles(c, await base.reglage('rp')) }; };
+  /** Le jeu ferme le monde RP seulement si ce joueur peut vraiment en acheter l'accès. */
+  const rpRequis = async (essai) => (await enRayon(essai)).l.some((a) => a.id === 'acces_rp') && !(await base.reglage('jeu')).tout_gratuit;
+  const fichejeu = async (u, j) => { const essai = await testeur(u) || await petitPrix(u) > 0; return { ...j, cadeau: j.cadeau ? 0 : (await base.reglage('rp')).magal_offerts, essai, rpRequis: await rpRequis(essai) }; };
   function periode(url) {
     const [du, au] = ['du', 'au'].map((k) => url.searchParams.get(k)), D = /^\d{4}-\d\d-\d\d$/;
     if (!D.test(du) || !D.test(au) || Number.isNaN(Date.parse(du)) || Number.isNaN(Date.parse(au)) || du > au) throw new Refus(400, 'Dates : du=AAAA-MM-JJ et au=AAAA-MM-JJ');
@@ -119,6 +123,8 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   }
   const vueIntouch = async () => { let c; try { c = await base.reglage('intouch'); } catch { c = { ...DEPART.intouch }; } return { ...c, ...Object.fromEntries(SECRETS.map((k) => [k, ''])), remplis: SECRETS.filter((k) => c[k]) }; };
   const vueBoutique = async () => { const c = await base.reglage('boutique'); return { ...c, articles: articles(c).map(({ id, nom, prix }) => ({ id, nom, prix, net: net(prix, c.commission) })) }; };
+
+  const vueRp = async () => { const r = await base.reglage('rp'), c = await base.reglage('boutique'), prix = prixPourNet(r.prix_net, c.commission, c.arrondi); return { ...r, prix, net: net(prix, c.commission), commission: c.commission, ouverte: c.ouverte, actifs: await base.accesRp(horloge()) }; };
 
   async function espaceAdmin(req, res, url, ch, m) {
     const u = await admin(req);
@@ -130,14 +136,14 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (!v) throw new Refus(404, 'Commande inconnue');
       return { statut: v.statut === 'PAYE' ? 'PAYE' : await verifier(v) };
     }
-    if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch') {
+    if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch' || ch === 'rp') {
       if (m === 'PUT') {
         const d = await corps(req);
         let avant; try { avant = await base.reglage(ch); } catch { avant = { ...DEPART[ch] }; }
         await base.regler(ch, controler(ch, d, avant));
         console.log(`[admin] ${ch} changé par ${u.uid} : ${Object.keys(d).join(', ')}`);
       } else if (m !== 'GET') throw new Refus(405, 'Méthode refusée');
-      return ch === 'intouch' ? vueIntouch() : ch === 'boutique' ? vueBoutique() : base.reglage('jeu');
+      return ch === 'intouch' ? vueIntouch() : ch === 'boutique' ? vueBoutique() : ch === 'rp' ? vueRp() : base.reglage('jeu');
     }
     if (ch === 'testeurs') {
       const c = await base.reglage('testeurs');
@@ -175,11 +181,11 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     if (m === 'GET' && ch === '/api/reglages') return { ...await base.reglage('jeu'), magal_web: articles(await base.reglage('boutique')).some((a) => a.id === 'magal_2') };
     if (m === 'GET' && ch === '/api/boutique') {
       const u = req.headers.authorization ? await joueur(req).catch(() => null) : null, essai = !!u && await testeur(u), petit = u ? await petitPrix(u) : 0;
-      return { essai, petit, articles: articles(await enVente(essai || petit > 0)).map(({ id, nom, texte, prix }) => ({ id, nom, texte, prix: petit || prix })), firebase: { apiKey: env.FIREBASE_WEB_API_KEY, authDomain: `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: env.FIREBASE_PROJECT_ID } };
+      return { essai, petit, articles: (await enRayon(essai || petit > 0)).l.map(({ id, nom, texte, prix, jours }) => ({ id, nom, texte, prix: petit || prix, jours })), firebase: { apiKey: env.FIREBASE_WEB_API_KEY, authDomain: `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: env.FIREBASE_PROJECT_ID } };
     }
     if (m === 'POST' && ch === '/api/paiements') {
       const u = await joueur(req), d = await corps(req);
-      const essai = await testeur(u), petit = await petitPrix(u), c = await enVente(essai || petit > 0), a = articles(c).find((k) => k.id === d.article);
+      const essai = await testeur(u), petit = await petitPrix(u), { c, l: rayon } = await enRayon(essai || petit > 0), a = rayon.find((k) => k.id === d.article);
       if (!a) throw new Refus(400, 'Article inconnu');
       const montant = petit || a.prix, tel = telephone(d.telephone);
       if (!tel) throw new Refus(400, 'Numéro Wave invalide (exemple : 77 123 45 67)');
@@ -221,12 +227,16 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       const s = horloge() - (vus.get(v.id) || 0) > 4000 ? await verifier(v) : 'ATTENTE';
       return { statut: s === 'INJOIGNABLE' ? 'ATTENTE' : s };
     }
-    if (m === 'GET' && ch === '/api/moi') { const u = await joueur(req); return { ...await base.joueur(u.uid), essai: await testeur(u) || await petitPrix(u) > 0 }; }
+    if (m === 'GET' && ch === '/api/moi') { const u = await joueur(req); return fichejeu(u, await base.joueur(u.uid)); }
+    if (m === 'POST' && ch === '/api/moi/cadeau') {      // le jeu le demande pour un joueur du Sénégal
+      const u = await joueur(req);
+      return fichejeu(u, await base.offrir(u.uid, (await base.reglage('rp')).magal_offerts, horloge()));
+    }
     if (m === 'POST' && ch === '/api/moi/utiliser') {
       const u = await joueur(req), d = await corps(req);
       if (!['magal', 'argent'].includes(d.quoi) || !/^[A-Za-z0-9-]{8,64}$/.test(d.cle || '')) throw new Refus(400, 'Demande invalide');
       const r = await base.prendre(u.uid, d.quoi, d.cle, horloge());
-      return { pris: r.pris, ...r.joueur };
+      return { pris: r.pris, ...await fichejeu(u, r.joueur) };
     }
     throw new Refus(404, 'Introuvable');
   }

@@ -5,6 +5,7 @@ const dates = ['du', 'au'].map((name) => ({ name, in: 'query', required: true, s
 const op = (tag, summary, x = {}) => ({ tags: [tag], summary, responses: { 200: { description: 'OK' }, 400: { description: 'Demande invalide' }, 401: { description: 'Pas connecté' } }, ...x });
 const libre = { security: [] };
 const boutique = o({ ouverte: B, commission: N, arrondi: N, euros_magal_2: N, euros_sac_petit: N, euros_sac_grand: N, euros_sans_pub_30: N });
+const rp = o({ payant: B, prix_net: N, jours: N, magal_offerts: N });
 const jeu = o({ boutique_active: B, magal_payant: B, abonnement_actif: B, pubs_actives: B, pubs_combats: N, tout_gratuit: B });
 const intouch = o(Object.fromEntries(['agence', 'login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password', 'partenaire', 'url_paiement', 'url_statut', 'service_wave'].map((k) => [k, T])));
 
@@ -24,6 +25,8 @@ export const openapi = {
     '/api/admin/stats': { get: op('Admin', 'Chiffre d’affaires, net, par jour et par article', { parameters: dates }) },
     '/api/admin/ventes': { get: op('Admin', 'Liste des ventes', { parameters: dates }) },
     '/api/admin/ventes/{commande}/verifier': { post: op('Admin', 'Redemander la vérité à InTouch', { parameters: [{ name: 'commande', in: 'path', required: true, schema: T }] }) },
+    '/api/moi/cadeau': { post: op('Joueur', 'Magal offerts, une seule fois par compte (joueurs du Sénégal)') },
+    '/api/admin/rp': { get: op('Admin', 'Accès au monde RP'), put: op('Admin', 'Changer l’accès au monde RP', { requestBody: j(rp) }) },
     '/api/admin/boutique': { get: op('Admin', 'Prix et commission'), put: op('Admin', 'Changer les prix et la commission', { requestBody: j(boutique) }) },
     '/api/admin/jeu': { get: op('Admin', 'Boutons à distance'), put: op('Admin', 'Changer les boutons à distance', { requestBody: j(jeu) }) },
     '/api/admin/intouch': { get: op('Admin', 'Réglages InTouch (les secrets ne sont jamais rendus)'), put: op('Admin', 'Changer les réglages InTouch (secret vide = inchangé)', { requestBody: j(intouch) }) },

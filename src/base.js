@@ -16,7 +16,10 @@ const INTOUCH = {
 const JEU = { boutique_active: true, magal_payant: true, abonnement_actif: true, pubs_actives: true, pubs_combats: 2, tout_gratuit: false };
 // Les comptes Google qui paient un tout petit prix, avec le vrai Wave.
 const TESTEURS = { emails: [], prix: 1 };
-export const DEPART = { boutique: BOUTIQUE, intouch: INTOUCH, jeu: JEU, testeurs: TESTEURS };
+// magal_offerts : donnés une seule fois à chaque joueur du Sénégal.
+// L'accès au monde RP, pour les joueurs du Sénégal seulement (le jeu regarde le pays). prix_net = ce qu'il te reste après InTouch.
+const RP = { payant: true, prix_net: 100, jours: 30, magal_offerts: 1 };
+export const DEPART = { boutique: BOUTIQUE, intouch: INTOUCH, jeu: JEU, testeurs: TESTEURS, rp: RP };
 export const SECRETS = ['login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password'];
 
 // Les identifiants distinguent majuscules et minuscules : sans « ascii_bin », MySQL confondrait deux joueurs.
@@ -25,7 +28,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS ventes (id ${ID(40)} PRIMARY KEY, uid ${ID(128)}, email VARCHAR(255), article ${ID(40)}, gain VARCHAR(255) NOT NULL,
     montant INT NOT NULL, net INT NOT NULL, statut ${ID(10)}, cree BIGINT NOT NULL, paye BIGINT, jeton ${ID(32)},
     KEY ventes_statut (statut, cree), KEY ventes_paye (paye), KEY ventes_cree (cree)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
-  `CREATE TABLE IF NOT EXISTS joueurs (uid ${ID(128)} PRIMARY KEY, magal INT NOT NULL DEFAULT 0, argent BIGINT NOT NULL DEFAULT 0, sansPubJusqua BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS joueurs (uid ${ID(128)} PRIMARY KEY, magal INT NOT NULL DEFAULT 0, argent BIGINT NOT NULL DEFAULT 0, sansPubJusqua BIGINT NOT NULL DEFAULT 0, rpJusqua BIGINT NOT NULL DEFAULT 0, cadeau BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS prises (uid ${ID(128)}, cle ${ID(64)}, quoi ${ID(10)}, n BIGINT NOT NULL, le BIGINT NOT NULL, PRIMARY KEY (uid, cle)) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS reglages (nom ${ID(20)} PRIMARY KEY, valeur TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
@@ -34,8 +37,9 @@ export async function ouvrir(acces, cleSecrete) {
   const cle = createHash('sha256').update(cleSecrete).digest();
   const pool = mysql.createPool({ ...acces, connectionLimit: 5, connectTimeout: 10000, charset: 'utf8mb4', decimalNumbers: true, enableKeepAlive: true });
   try { for (const t of TABLES) await pool.query(t); } catch (e) { await pool.end().catch(() => {}); throw e; }
-  // colonne ajoutée le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
-  try { await pool.query('ALTER TABLE ventes ADD COLUMN telephone VARCHAR(20)'); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
+  // colonnes ajoutées le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
+  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
+    try { await pool.query(`ALTER TABLE ${a}`); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
   // références « lambji_… » : plus longues que les premières (25-12-2026)
   try { await pool.query(`ALTER TABLE ventes MODIFY id ${ID(40)}`); } catch (e) { await pool.end().catch(() => {}); throw e; }
   const q = async (s, a = [], c = pool) => (await c.execute(s, a))[0];
@@ -50,10 +54,10 @@ export async function ouvrir(acces, cleSecrete) {
       finally { c.release(); }
     }
   }
-  const JOUEUR = 'SELECT magal, argent, sansPubJusqua FROM joueurs WHERE uid = ?';
+  const JOUEUR = 'SELECT magal, argent, sansPubJusqua, rpJusqua, cadeau FROM joueurs WHERE uid = ?';
   /** La fiche du joueur, réservée jusqu'à la fin de la transaction. */
   const fiche = async (c, uid) => { await q('INSERT IGNORE INTO joueurs (uid) VALUES (?)', [uid], c); return un(JOUEUR + ' FOR UPDATE', [uid], c); };
-  const garder = (c, uid, j) => q('UPDATE joueurs SET magal = ?, argent = ?, sansPubJusqua = ? WHERE uid = ?', [j.magal, j.argent, j.sansPubJusqua, uid], c);
+  const garder = (c, uid, j) => q('UPDATE joueurs SET magal = ?, argent = ?, sansPubJusqua = ?, rpJusqua = ? WHERE uid = ?', [j.magal, j.argent, j.sansPubJusqua, j.rpJusqua, uid], c);
 
   const chiffrer = (t) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', cle, iv); const x = Buffer.concat([c.update(t, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), x]).toString('base64'); };
   const dechiffrer = (t) => { const b = Buffer.from(t, 'base64'), d = createDecipheriv('aes-256-gcm', cle, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); };
@@ -62,7 +66,7 @@ export async function ouvrir(acces, cleSecrete) {
     q, fermer: () => pool.end(),
     vivante: () => q('SELECT 1'),
     vente: (id) => un('SELECT * FROM ventes WHERE id = ?', [id]),
-    joueur: async (uid) => (await un(JOUEUR, [uid])) || { magal: 0, argent: 0, sansPubJusqua: 0 },
+    joueur: async (uid) => (await un(JOUEUR, [uid])) || { magal: 0, argent: 0, sansPubJusqua: 0, rpJusqua: 0, cadeau: 0 },
     async reglage(nom) {
       const v = (await un('SELECT valeur FROM reglages WHERE nom = ?', [nom]))?.valeur;
       if (!v) return { ...DEPART[nom] };
@@ -79,8 +83,15 @@ export async function ouvrir(acces, cleSecrete) {
       if (!v || v.statut === 'PAYE') return false;
       const g = JSON.parse(v.gain), j = await fiche(c, v.uid);
       await q("UPDATE ventes SET statut = 'PAYE', paye = ? WHERE id = ?", [t, id], c);
-      await garder(c, v.uid, { magal: j.magal + (g.magal || 0), argent: j.argent + (g.argent || 0), sansPubJusqua: g.jours ? Math.max(t, j.sansPubJusqua) + g.jours * JOUR : j.sansPubJusqua });
+      await garder(c, v.uid, { magal: j.magal + (g.magal || 0), argent: j.argent + (g.argent || 0), sansPubJusqua: g.jours ? Math.max(t, j.sansPubJusqua) + g.jours * JOUR : j.sansPubJusqua, rpJusqua: g.rp ? Math.max(t, j.rpJusqua) + g.rp * JOUR : j.rpJusqua });
       return true;
+    }),
+    /** Les Magal offerts : une seule fois par compte (cadeau = quand). */
+    offrir: (uid, n, t) => transaction(async (c) => {
+      const j = await fiche(c, uid);
+      if (j.cadeau || !(n > 0)) return j;
+      await q('UPDATE joueurs SET magal = magal + ?, cadeau = ? WHERE uid = ?', [n, t, uid], c);
+      return { ...j, magal: j.magal + n, cadeau: t };
     }),
     /** Le jeu prend un Magal, ou tout l'argent. La même clé redemandée (réseau coupé) rend la même réponse sans rien reprendre. */
     prendre: (uid, quoi, cleJeu, t) => transaction(async (c) => {
@@ -90,6 +101,7 @@ export async function ouvrir(acces, cleSecrete) {
       if (n) { j[quoi] -= n; await garder(c, uid, j); await q('INSERT INTO prises (uid, cle, quoi, n, le) VALUES (?, ?, ?, ?, ?)', [uid, cleJeu, quoi, n, t], c); }
       return { pris: n, joueur: j };
     }),
+    accesRp: async (t) => (await un('SELECT COUNT(*) n FROM joueurs WHERE rpJusqua > ?', [t])).n,
     async stats(du, au) {
       const p = [Date.parse(du), Date.parse(au) + JOUR], S = 'COUNT(*) nombre, COALESCE(SUM(montant), 0) total, COALESCE(SUM(net), 0) net', W = "FROM ventes WHERE montant > 0 AND statut = 'PAYE' AND paye >= ? AND paye < ?";
       return {

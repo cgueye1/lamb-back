@@ -1,6 +1,7 @@
 import { $, appel, demarrer, entrer, fcfa, sortir } from '/commun.js';
 
 const NOMS = { magal_2: '2 Magal', sac_petit: 'Petit sac', sac_grand: 'Grand sac', sans_pub_30: 'Sans publicité' };
+const PRIX = Object.keys(NOMS); NOMS.acces_rp = 'Monde RP';
 const ETATS = { PAYE: '✔ Payé', ATTENTE: '… En attente', ECHEC: '✕ Non abouti' };
 const nb = (n) => Number(n).toLocaleString('fr-FR'), iso = (d) => d.toISOString().slice(0, 10), JOUR = 86400000;
 const dire = (t, mal) => { $('message').textContent = t; $('message').hidden = !t; $('message').className = mal ? 'mal' : ''; };
@@ -76,9 +77,13 @@ function periode(j) {
 const lire = (f) => Object.fromEntries([...f.elements].filter((e) => e.name).map((e) => [e.name, e.type === 'checkbox' ? e.checked : e.type === 'number' ? Number(e.value) : e.value]));
 function remplir(f, v) {
   for (const e of f.elements) if (e.name) { if (e.type === 'checkbox') e.checked = v[e.name]; else e.value = v[e.name]; if (v.remplis && e.type === 'password') e.placeholder = v.remplis.includes(e.name) ? '•••••• (enregistré)' : 'à remplir'; }
-  if (v.articles) for (const k in NOMS) { const a = v.articles.find((x) => x.id === k); f.elements['euros_' + k].parentNode.querySelector('small').textContent = a ? `Le joueur paie ${fcfa(a.prix)}, il te reste ${fcfa(a.net)}` : 'Pas en vente'; }
+  if ('prix_net' in v) {
+    $('rpPrix').textContent = `Le joueur paie ${fcfa(v.prix)}, il te reste ${fcfa(v.net)} (commission ${v.commission} %, onglet Prix)`;
+    $('rpActifs').textContent = `${nb(v.actifs)} joueur${v.actifs > 1 ? 's ont' : ' a'} un accès en cours.` + (!v.ouverte ? ' Attention : la boutique est fermée (onglet Prix), donc le monde RP est ouvert à tous.' : '');
+  }
+  if (v.articles) for (const k of PRIX) { const a = v.articles.find((x) => x.id === k); f.elements['euros_' + k].parentNode.querySelector('small').textContent = a ? `Le joueur paie ${fcfa(a.prix)}, il te reste ${fcfa(a.net)}` : 'Pas en vente'; }
 }
-const FORMES = { prix: ['fPrix', 'boutique'], jeu: ['fJeu', 'jeu'], intouch: ['fIntouch', 'intouch'] };
+const FORMES = { prix: ['fPrix', 'boutique'], rp: ['fRp', 'rp'], jeu: ['fJeu', 'jeu'], intouch: ['fIntouch', 'intouch'] };
 for (const [id, c] of Object.values(FORMES)) $(id).onsubmit = (e) => { e.preventDefault(); faire(e.submitter, async () => { remplir($(id), await appel('/api/admin/' + c, lire($(id)), 'PUT')); dire('Enregistré.'); }); };
 function testeurs(c) {
   $('tPrix').value = c.prix;
