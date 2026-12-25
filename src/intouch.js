@@ -33,10 +33,11 @@ export function intouch(lire, archiver = async () => {}) {
   async function noter(id, montant, titre, texte) {
     try {
       const t = cacher(String(texte), await lire()).slice(0, 4000);
-      if (deja.get(id + titre) === t) return;      // la même réponse n'est écrite qu'une fois
+      if (titre !== 'CALLBACK' && deja.get(id + titre) === t) return;      // la même réponse n'est écrite qu'une fois
       if (deja.size > 2000) deja.clear();
       deja.set(id + titre, t);
-      if (montant <= 1) console.log(`[essai] ${id} | ${titre} | ${t || '(vide)'}`);
+      // les vérifications ne vont que dans la page admin ; le retour d'InTouch est toujours écrit en entier
+      if (titre === 'CALLBACK' || (montant <= 1 && !titre.startsWith('VÉRIF'))) console.log(`[${titre === 'CALLBACK' ? 'retour InTouch' : 'essai'}] ${id} | ${titre} | ${t || '(vide)'}`);
       await archiver(id, `${new Date().toISOString().slice(0, 19).replace('T', ' ')} | ${titre} | ${t || '(vide)'}`);
     } catch (e) { console.warn(`[journal] ${id} : ${e.message}`); }      // jamais une raison de rater un paiement
   }
@@ -44,6 +45,9 @@ export function intouch(lire, archiver = async () => {}) {
   let voie = '';           // les identifiants que la vérification accepte
   return {
     noter,
+    /** (25-12-2026, le propriétaire : « on gère par le retour ») demander soi-même n'est possible qu'avec le code partenaire donné par InTouch. */
+    verifie: async () => !!(await lire()).partner_id,
+    refuse: false,      // InTouch refuse la vérification elle-même : inutile d'insister
     detailStatut: '',
     codeStatut: 0,      // dernière réponse HTTP de la vérification (0 : aucune réponse)
 
@@ -93,14 +97,17 @@ export function intouch(lire, archiver = async () => {}) {
       // et celui qui marche est gardé. Une vérification ne fait que lire : elle ne paie et ne crée rien.
       const ECHECS = ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'], mot = () => String(j.status ?? '').toUpperCase();
       const A = [agence, c.secure_code], G = [c.login_agent, c.password_agent], P = [c.api_username, c.api_password];
-      const voies = [['agence + secure_code', A, A], ['API + agent', P, G], ['API + API', P, P], ['agent + agent', G, G], ['API + secure_code', P, A]].filter(([, x, y]) => x[0] && x[1] && y[0] && y[1]);
+      const voies = [['agence + secure_code', A, A], ['API + agent', P, G], ['API + API', P, P], ['agent + agent', G, G], ['API + secure_code', P, A]].filter(([, x, y]) => x[0] && x[1] && y[0] && y[1]).map((x) => [...x, c.partner_id || agence]);
+      // (25-12-2026) « API + agent » est accepté mais InTouch répond « No partner id found » : le code partenaire n'est pas le code agence. On essaie ceux qu'on connaît
+      const ka = voies.findIndex(([n]) => n === 'API + agent');
+      if (ka >= 0) voies.splice(ka + 1, 0, ...[...new Set([agence, c.login_agent, c.api_username, c.partenaire])].filter((x) => x && x !== (c.partner_id || agence)).map((x, k) => [`API + agent, autre code partenaire ${k + 1}`, P, G, x]));
       const url = new URL(`${c.url_statut}/${encodeURIComponent(agence)}/check_status`), k0 = voies.findIndex(([n]) => n === voie);
       if (k0 > 0) voies.unshift(...voies.splice(k0, 1));
       try {
-        for (const [nom, entete, dedans] of voies) {
+        for (const [nom, entete, dedans, partenaire] of voies) {
           const envoi = (auth) => fetch(url, {
             method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json', Authorization: auth },
-            body: JSON.stringify({ partner_id: agence, partner_transaction_id: id, login_api: dedans[0], password_api: dedans[1] }),
+            body: JSON.stringify({ partner_id: partenaire, partner_transaction_id: id, login_api: dedans[0], password_api: dedans[1] }),
           });
           r = await envoi('Basic ' + Buffer.from(entete.join(':')).toString('base64'));
           const defi = r.headers.get('www-authenticate') || '';
@@ -111,21 +118,19 @@ export function intouch(lire, archiver = async () => {}) {
           this.codeStatut = r.status;
           // (25-12-2026) un « 400 » sans le mot « échec » veut dire « demande mal comprise », pas « paiement raté » : on essaie la suivante
           const muet = r.status === 400 && !ECHECS.includes(mot());
-          if (![401, 403].includes(r.status) && !muet) { if (voie !== nom) console.log(`[intouch] vérification acceptée avec : ${nom}`); voie = nom; break; }
-          this.detailStatut += `${nom} : ${r.status}${muet ? ' ' + String(j.message ?? j.detailMessage ?? j.error ?? texte).replace(/\s+/g, ' ').slice(0, 120) : ''} ; `;
+          if (![401, 403].includes(r.status) && !muet) { voie = nom; break; }
+          this.detailStatut += `${nom} : ${r.status}${muet ? ' ' + String(j.message ?? j.detailMessage ?? j.description ?? j.error ?? texte).replace(/\s+/g, ' ').slice(0, 120) : ''} ; `;
         }
       } catch (e) {
         this.codeStatut = 0;
         await noter(id, montant, 'VÉRIFICATION', `aucune réponse : ${e.name} ${e.cause?.code || ''}`);
-        console.warn(`[intouch] statut de ${id} injoignable (${e.name}). Si cela dure : faire autoriser l'adresse IP du serveur par InTouch.`);
         this.detailStatut = `pas de réponse (${e.name})`;
         return 'INJOIGNABLE';
       }
       const refuse = [401, 403].includes(r.status) || (r.status === 400 && !ECHECS.includes(mot()));
+      this.refuse = refuse;
       for (const x of [...A, ...G, ...P]) if (x) this.detailStatut = this.detailStatut.replaceAll(x, '…');      // aucune clé dans les journaux
-      if (this.detailStatut && refuse) console.warn(`[intouch] identifiants refusés pour la vérification. ${this.detailStatut}`);
       const s = mot();
-      console.log(`[intouch] statut de ${id} : HTTP ${r.status} ${s}`);
       this.detailStatut = `HTTP ${r.status} ${s.slice(0, 30)}` + (j.amount != null ? `, montant ${String(j.amount).slice(0, 12)}` : '') + (this.detailStatut && refuse ? ` (${this.detailStatut})` : '');
       // (InTouch peut annoncer le montant sans sa commission : 10 % de marge)
       if (r.status === 200 && ['', '200', 'SUCCESS', 'SUCCESSFUL'].includes(s)) {

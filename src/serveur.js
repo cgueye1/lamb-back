@@ -65,7 +65,15 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   const revenus = new Set();       // le joueur est revenu de Wave : un échec est alors définitif
   const details = new Map();       // commande -> dernière réponse d'InTouch, pour la page admin
 
-  function verifier(v) {
+  /** à la main : le bouton « Revérifier ». Sinon c'est le retour d'InTouch qui décide, et rien n'est demandé sans code partenaire. */
+  async function verifier(v, main = false) {
+    if (main || await intouch.verifie()) return demander(v);
+    vus.set(v.id, horloge());
+    if (horloge() - v.cree > 2 * JOUR) { await base.echec(v.id); return 'ECHEC'; }
+    return 'INJOIGNABLE';
+  }
+
+  function demander(v) {
     if (enCours.has(v.id)) return enCours.get(v.id);
     vus.set(v.id, horloge());
     const p = (async () => {
@@ -87,7 +95,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     const l = await base.enAttente(), t = horloge();
     for (const id of vus.keys()) if (!l.some((v) => v.id === id)) { vus.delete(id); revenus.delete(id); details.delete(id); }
     for (const v of l) {
-      const age = t - v.cree, pause = age < 10 * 60000 ? 20000 : age < 3600000 ? 120000 : 900000;
+      const age = t - v.cree, pause = intouch.refuse ? 600000 : age < 10 * 60000 ? 20000 : age < 3600000 ? 120000 : 900000;
       if (t - (vus.get(v.id) || 0) < pause) continue;
       try { await verifier(v); } catch (e) { console.error(`[vente] ${v.id} : ${e.message}`); }
     }
@@ -148,7 +156,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/verifier$/.exec(ch))) {
       const v = await base.vente(x[1]);
       if (!v) throw new Refus(404, 'Commande inconnue');
-      const statut = v.statut === 'PAYE' ? 'PAYE' : await verifier(v);
+      const statut = v.statut === 'PAYE' ? 'PAYE' : await verifier(v, true);
       return { statut, detail: details.get(v.id) || '' };
     }
     if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch' || ch === 'rp') {
@@ -231,26 +239,29 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       // InTouch annonce lui-même le résultat. Son message suffit : l'adresse contient un secret propre à cette commande, que seul InTouch a reçu.
       // S'il n'est pas clair, on demande à InTouch.
       const v = await base.vente(x[1]);
-      if (!v || v.jeton !== x[2]) throw new Refus(404, 'Inconnu');
+      if (!v || v.jeton !== x[2]) { console.warn(`[retour InTouch] ${x[1]} : commande ou secret inconnu, refusé`); throw new Refus(404, 'Inconnu'); }
       let t = '', d = {};
       if (m !== 'GET') for await (const y of req) { t += y; if (t.length > 10000) throw new Refus(413, 'Trop long'); }
       try { d = JSON.parse(t); } catch { d = Object.fromEntries(new URLSearchParams(t)); }
       await intouch.noter?.(v.id, v.montant, 'CALLBACK', `${m} ${url.search} ${t}`);
       d = { ...Object.fromEntries(url.searchParams), ...(d && typeof d === 'object' ? d : {}) };
       const dit = String(d.status ?? d.errorCode ?? '').toUpperCase().slice(0, 30), ref = d.partner_transaction_id ?? d.idFromClient;
-      console.log(`[callback] ${v.id} « ${dit} » (reçu : ${Object.keys(d).join(', ').slice(0, 200) || 'rien'})`);
       if (v.statut === 'PAYE') return { ok: true };
       const lui = (ref == null || String(ref) === v.id) && (d.amount == null || assez(d.amount, v.montant));
       if (lui && ['SUCCESSFUL', 'SUCCESS', '200'].includes(dit)) { if (await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée, annoncée par InTouch : ${v.article}, ${v.montant} FCFA`); }
-      else if (await verifier(v) === 'INJOIGNABLE' && lui && ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'].includes(dit)) await base.echec(v.id);
+      else {
+        console.log(`[retour InTouch] ${v.id} : pas crédité, statut « ${dit || 'absent'} »${lui ? '' : ', numéro de commande ou montant différent'}`);
+        if (await verifier(v) === 'INJOIGNABLE' && lui && ['FAILED', 'CANCELLED', 'CANCELED', 'REFUSED', 'EXPIRED'].includes(dit)) await base.echec(v.id);
+      }
       return { ok: true };
     }
     if (m === 'GET' && (x = /^\/api\/paiements\/((?:lambji_)?\d{10,20})$/.exec(ch))) {
       const u = await joueur(req), v = await base.vente(x[1]);
       if (!v || v.uid !== u.uid) throw new Refus(404, 'Commande inconnue');
-      if (url.searchParams.has('retour')) revenus.add(v.id);
+      const revient = url.searchParams.has('retour') && !revenus.has(v.id);      // il vient de rentrer de Wave : on demande tout de suite
+      if (revient) revenus.add(v.id);
       if (v.statut !== 'ATTENTE') return { statut: v.statut };
-      const s = horloge() - (vus.get(v.id) || 0) > 4000 ? await verifier(v) : 'ATTENTE';
+      const s = revient || horloge() - (vus.get(v.id) || 0) > (intouch.refuse ? 60000 : 4000) ? await verifier(v) : 'ATTENTE';
       return { statut: s === 'INJOIGNABLE' ? 'ATTENTE' : s };
     }
     if (m === 'GET' && ch === '/api/moi') { const u = await joueur(req); return fichejeu(u, await base.joueur(u.uid)); }
@@ -264,6 +275,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       const r = await base.prendre(u.uid, d.quoi, d.cle, horloge());
       return { pris: r.pris, ...await fichejeu(u, r.joueur) };
     }
+    if (ch.startsWith('/api/callback')) console.warn(`[retour InTouch] adresse non comprise : ${m} ${ch.replace(/[0-9a-f]{32}/, '…').slice(0, 200)}`);
     throw new Refus(404, 'Introuvable');
   }
 

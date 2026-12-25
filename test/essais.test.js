@@ -29,7 +29,7 @@ async function monde() {
   });
   const u = await ecouter(faux); let t = Date.UTC(2026, 11, 25, 10);
   const regler = async (x) => base.regler('intouch', { ...await base.reglage('intouch'), ...x });
-  await regler({ agence: 'AG', login_agent: 'l+1', password_agent: 'p&2', secure_code: 'SECRET-S', url_paiement: u + '/v1', url_statut: u + '/sec' });
+  await regler({ partner_id: 'a', agence: 'AG', login_agent: 'l+1', password_agent: 'p&2', secure_code: 'SECRET-S', url_paiement: u + '/v1', url_statut: u + '/sec' });
   const qui = async (j) => { if (!j.startsWith('ok-')) throw new Error(); return { uid: j.slice(3), email: j.slice(3) + '@y.z', verifie: j !== 'ok-fauxchef' }; };
   const s = serveur({ base, intouch: intouch(() => base.reglage('intouch'), base.noter), qui, env: { SITE_URL: 'https://site', ADMIN_EMAILS: 'Chef@y.z, fauxchef@y.z' }, horloge: () => t });
   const moi = await ecouter(s.http);
@@ -228,7 +228,7 @@ test('journal des essais : réponse entière à 1 F, une fois, sans les clés ; 
   try {
     const it = intouch(async () => ({ secure_code: 'SECRET99', agence: 'AGENCE77' }));
     const t = `{"status":"FAILED","message":"solde","k":"SECRET99","call_back_url":"https://x/api/callback/lambji_1798200245761291/${'a'.repeat(32)}"}`;
-    await it.noter('c1', 1, 'CALLBACK', t); await it.noter('c1', 1, 'CALLBACK', t); await it.noter('c2', 105, 'CALLBACK', t);
+    await it.noter('c1', 1, 'CRÉATION', t); await it.noter('c1', 1, 'CRÉATION', t); await it.noter('c2', 105, 'CRÉATION', t); await it.noter('c1', 1, 'VÉRIFICATION', t);
   } finally { console.log = vrai; }
   assert.equal(dits.length, 1); assert.match(dits[0], /"status":"FAILED","message":"solde"/); assert.ok(!/SECRET99|a{32}/.test(dits[0]));
 });
@@ -240,4 +240,29 @@ essai('le retour entier d’InTouch est gardé avec la commande ; le joueur est 
   const l = (id, j) => w.api(`/api/admin/ventes/${id}/journal`, { j });
   assert.match((await l(p.commande, 'chef')).journal, /CRÉATION[^]*CALLBACK[^]*GU9/); assert.match((await l(q.commande, 'chef')).journal, /VÉRIFICATION[^]*xyz/);
   assert.notEqual((await l(p.commande, 'awa')).c, 200);
+});
+test('vérification : le bon code partenaire est trouvé, ou celui de la page admin', async () => {
+  const vrai = globalThis.fetch, vus = [];
+  const c = { agence: 'AG123', secure_code: 'SC123', login_agent: 'LA123', password_agent: 'PA123', api_username: 'AU123', api_password: 'AP123', partenaire: 'Lamb', url_statut: 'https://x' };
+  let bon = 'LA123';
+  globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body), api = o.headers.Authorization === 'Basic ' + Buffer.from('AU123:AP123').toString('base64'); vus.push(b.partner_id);
+    const [n, d] = !api ? [401, {}] : b.login_api !== 'LA123' ? [400, { status: 'BAD_REQUEST', description: 'No agent' }] : b.partner_id !== bon ? [400, { status: 'BAD_REQUEST', description: 'No partner id found' }] : [200, { status: 'SUCCESSFUL' }];
+    return new Response(JSON.stringify(d), { status: n }); };
+  try {
+    const it = intouch(async () => c); assert.equal(await it.statut('a', 105), 'PAYE'); vus.length = 0; assert.equal(await it.statut('b', 105), 'PAYE'); assert.deepEqual(vus, ['LA123']);
+    bon = 'PP999'; const i2 = intouch(async () => c); assert.equal(await i2.statut('c', 105), 'INJOIGNABLE'); assert.equal(i2.refuse, true); assert.ok(!/AG123|LA123|AP123/.test(i2.detailStatut));
+    c.partner_id = 'PP999'; assert.equal(await i2.statut('c', 105), 'PAYE'); assert.equal(i2.refuse, false);
+  } finally { globalThis.fetch = vrai; }
+});
+essai('sans code partenaire : le retour d’InTouch décide seul, il est écrit en entier, et aucune vérification ne part', async (w) => {
+  await base.regler('intouch', { ...await base.reglage('intouch'), partner_id: '' });
+  const p = await payer(w, 'awa', 'magal_2'), dits = [], vrai = console.log, combien = () => w.it.recu.filter((x) => x.m === 'POST').length, avant = combien(); console.log = (x) => dits.push(x);
+  try {
+    w.avance(30000); await w.s.balayer(); assert.equal((await w.api('/api/paiements/' + p.commande + '?retour=1', { j: 'awa' })).statut, 'ATTENTE');
+    await w.api(rappel(w), { b: { service_id: 'SN', status: 'SUCCESSFUL', partner_transaction_id: p.commande, gu_transaction_id: 'GU9' } });
+    const q = await payer(w, 'awa', 'magal_2'); await w.api(rappel(w), { b: { status: 'FAILED', partner_transaction_id: q.commande } });
+    assert.equal((await w.api('/api/paiements/' + q.commande, { j: 'awa' })).statut, 'ECHEC');
+  } finally { console.log = vrai; }
+  assert.equal((await base.vente(p.commande)).statut, 'PAYE'); assert.equal(combien(), avant);
+  assert.ok(dits.some((x) => /retour InTouch.*SUCCESSFUL.*GU9/.test(x))); assert.ok(dits.some((x) => /retour InTouch.*FAILED/.test(x))); assert.ok(!dits.some((x) => /VÉRIF/.test(x)));
 });

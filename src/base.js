@@ -8,7 +8,7 @@ export const jourDe = (ms) => new Date(ms).toISOString().slice(0, 10);      // h
 // Prix de l'iPhone en euros (0 = pas en vente) ; commission d'InTouch en %.
 const BOUTIQUE = { ouverte: true, commission: 2, arrondi: 5, euros_magal_2: 0.99, euros_sac_petit: 0.99, euros_sac_grand: 3.99, euros_sans_pub_30: 0 };
 const INTOUCH = {
-  agence: '', login_agent: '', password_agent: '', secure_code: '', api_username: '', api_password: '', partenaire: 'Lamb Ji',
+  agence: '', login_agent: '', password_agent: '', secure_code: '', api_username: '', api_password: '', partenaire: 'Lamb Ji', partner_id: '',
   url_paiement: 'https://api.gutouch.com/dist/api/touchpayapi/v1', url_statut: 'https://apidist.gutouch.net/apidist/sec', service_wave: 'SNPAIEMENTWAVE',
   mode_test: false,      // les achats des administrateurs sont acceptés sans passer par InTouch (montant 0)
 };

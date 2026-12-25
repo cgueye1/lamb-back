@@ -7,7 +7,7 @@ const libre = { security: [] };
 const boutique = o({ ouverte: B, commission: N, arrondi: N, euros_magal_2: N, euros_sac_petit: N, euros_sac_grand: N, euros_sans_pub_30: N });
 const rp = o({ payant: B, prix_net: N, jours: N, magal_offerts: N });
 const jeu = o({ boutique_active: B, magal_payant: B, abonnement_actif: B, pubs_actives: B, pubs_combats: N, tout_gratuit: B });
-const intouch = o(Object.fromEntries(['agence', 'login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password', 'partenaire', 'url_paiement', 'url_statut', 'service_wave'].map((k) => [k, T])));
+const intouch = o(Object.fromEntries(['agence', 'login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password', 'partenaire', 'partner_id', 'url_paiement', 'url_statut', 'service_wave'].map((k) => [k, T])));
 
 export const openapi = {
   openapi: '3.0.3',
