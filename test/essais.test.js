@@ -15,7 +15,7 @@ const ecouter = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http
 
 /** Un faux InTouch, au format vu dans le code de BTP Cloud. */
 async function monde() {
-  for (const t of ['ventes', 'joueurs', 'prises', 'reglages']) await base.q(`DELETE FROM ${t}`);
+  for (const t of ['ventes', 'joueurs', 'prises', 'resiliations', 'reglages']) await base.q(`DELETE FROM ${t}`);
   const it = { recu: [], etat: {}, refuse: false, defi: false, lien: 'https://pay.wave.com/c/x' };
   const faux = http.createServer(async (q, r) => {
     let t = ''; for await (const m of q) t += m;
@@ -172,18 +172,18 @@ essai('payé depuis le jeu : la page de retour ramène dans le jeu', async (w) =
 });
 essai('monde RP : 100 F nets, un mois, prix et durée réglables, fermé seulement si on peut acheter', async (w) => {
   const put = (c, b) => w.api('/api/admin/' + c, { j: 'chef', m: 'PUT', b }), moi = (j = 'awa') => w.api('/api/moi', { j }), J = 86400000, t0 = Date.UTC(2026, 11, 25, 10);
-  const v = await w.api('/api/admin/rp', { j: 'chef' }); assert.deepEqual([v.payant, v.prix_net, v.jours, v.prix, v.actifs], [true, 100, 30, 105, 0]); assert.ok(v.net >= 100);
+  const v = await w.api('/api/admin/rp', { j: 'chef' }); assert.deepEqual([v.payant, v.prix_net, v.jours, v.prix, v.actifs], [true, 100, 7, 105, 0]); assert.ok(v.net >= 100);
   let m = await moi(); assert.deepEqual([m.rpRequis, m.rpJusqua], [true, 0]);
   const p = await payer(w, 'awa', 'acces_rp'); assert.equal(w.it.recu.at(-1).b.amount, 105); assert.equal((await moi()).rpJusqua, 0);
   w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 105 }]; await Promise.all([1, 2, 3].map(() => w.api(rappel(w), { b: {} })));
-  m = await moi(); assert.deepEqual([m.rpJusqua, m.sansPubJusqua, m.magal], [t0 + 30 * J, 0, 0]); assert.equal((await w.api('/api/admin/rp', { j: 'chef' })).actifs, 1);
+  m = await moi(); assert.deepEqual([m.rpJusqua, m.sansPubJusqua, m.magal], [t0 + 7 * J, 0, 0]); assert.equal((await w.api('/api/admin/rp', { j: 'chef' })).actifs, 1);
   const n = await put('rp', { prix_net: 500, jours: 7 }); assert.ok(n.net >= 500); assert.equal(n.prix, 515);
-  const q = await payer(w, 'awa', 'acces_rp'); w.it.etat[q.commande] = [200, {}]; await w.api(rappel(w), { b: {} }); assert.equal((await moi()).rpJusqua, t0 + 37 * J);      // les jours s'ajoutent
+  const q = await payer(w, 'awa', 'acces_rp'); w.it.etat[q.commande] = [200, {}]; await w.api(rappel(w), { b: {} }); assert.equal((await moi()).rpJusqua, t0 + 14 * J);      // les jours s'ajoutent
   for (const b of [{ prix_net: 0 }, { jours: 0 }, { jours: 1.5 }, { payant: 'non' }, { autre: 1 }]) assert.equal((await put('rp', b)).c, 400);
   assert.equal((await w.api('/api/admin/rp', { j: 'awa' })).c, 403);
   await put('boutique', { ouverte: false }); assert.equal((await moi('autre')).rpRequis, false); await base.regler('testeurs', { emails: ['autre@y.z'], prix: 1 }); assert.equal((await moi('autre')).rpRequis, true);
   await put('boutique', { ouverte: true }); await put('jeu', { tout_gratuit: true }); assert.equal((await moi()).rpRequis, false); await put('jeu', { tout_gratuit: false });
-  await put('rp', { payant: false }); assert.equal((await moi()).rpRequis, false); assert.equal((await payer(w, 'awa', 'acces_rp')).c, 400); assert.equal((await moi()).rpJusqua, t0 + 37 * J);
+  await put('rp', { payant: false }); assert.equal((await moi()).rpRequis, false); assert.equal((await payer(w, 'awa', 'acces_rp')).c, 400); assert.equal((await moi()).rpJusqua, t0 + 14 * J);
   for (const c of [0, 1, 2, 3.5]) for (const x of [1, 99, 100, 1000, 2500]) assert.ok(prixPourNet(x, c) * (1 - c / 100) >= x - 1e-6);
 });
 essai('Magal offert : une seule fois par compte, nombre réglable', async (w) => {
@@ -265,4 +265,33 @@ essai('sans code partenaire : le retour d’InTouch décide seul, il est écrit 
   } finally { console.log = vrai; }
   assert.equal((await base.vente(p.commande)).statut, 'PAYE'); assert.equal(combien(), avant);
   assert.ok(dits.some((x) => /retour InTouch.*SUCCESSFUL.*GU9/.test(x))); assert.ok(dits.some((x) => /retour InTouch.*FAILED/.test(x))); assert.ok(!dits.some((x) => /VÉRIF/.test(x)));
+});
+essai('back office : durée de chaque achat, fin exacte quand ils s’ajoutent, filtre par type', async (w) => {
+  const J = 86400000, o = async (a) => { const p = await payer(w, 'awa', a); await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); return p.commande; };
+  const a = await o('acces_rp'), b = await o('acces_rp'), s = await o('sac_petit'), v = async (x = '') => w.api('/api/admin/ventes?du=2026-12-25&au=2026-12-25' + x, { j: 'chef' }), st = (x = '') => w.api('/api/admin/stats?du=2026-12-25&au=2026-12-25' + x, { j: 'chef' });
+  const l = (await v()).ventes, de = (id) => l.find((x) => x.id === id); assert.equal(l.length, 3);
+  assert.deepEqual([de(a).jours, de(a).fin - de(a).paye, de(b).fin - de(a).fin], [7, 7 * J, 7 * J]); assert.deepEqual([de(s).jours, de(s).fin], [0, null]);
+  assert.deepEqual((await v('&article=sac_petit')).ventes.map((x) => x.id), [s]);
+  assert.deepEqual([(await st()).nombre, (await st('&article=acces_rp')).nombre, (await st('&article=sac_petit')).total, (await st()).enCours.acces_rp], [3, 2, 665, 1]);
+  assert.equal((await v('&article=x%27')).c, 400);
+});
+essai('back office : chercher un joueur, résilier son accès sans toucher à l’historique, rétablir une erreur', async (w) => {
+  const J = 86400000, P = '/api/admin/joueurs/', o = async (j, a) => { const p = await payer(w, j, a); await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); return p.commande; };
+  const a = await o('awa', 'acces_rp'); await o('bou_b', 'acces_rp'); const chef = (c, b) => w.api(P + c, { j: 'chef', b }), noms = async (texte) => (await chef('chercher', { texte })).joueurs.map((x) => x.uid).sort();
+  for (const t of ['awa@y.z', 'AWA@', a, 'awa']) assert.deepEqual(await noms(t), ['awa'], t);
+  for (const t of ['77 123 45 67', '+221771234567', '4567']) assert.deepEqual(await noms(t), ['awa', 'bou_b'], t);
+  assert.deepEqual(await noms('u_b@'), ['bou_b']); for (const t of ['%%%', '___', "' OR 1=1", 'é%é', '799999999']) assert.deepEqual(await noms(t), [], t);
+  assert.equal((await chef('chercher', { texte: 'a' })).c, 400);
+  for (const c of ['chercher', 'resilier', 'retablir']) for (const j of ['awa', 'fauxchef', undefined]) assert.ok([401, 403].includes((await w.api(P + c, { j, b: { texte: 'awa', uid: 'awa', quoi: 'rp', id: 1 } })).c));
+  const st = () => w.api('/api/admin/stats?du=2026-12-25&au=2027-01-25', { j: 'chef' }), avant = await st(), fin = (await w.api('/api/moi', { j: 'awa' })).rpJusqua;
+  w.avance(2 * J);
+  const r = await Promise.all([1, 2, 3].map(() => chef('resilier', { uid: 'awa', quoi: 'rp' }))); assert.deepEqual(r.map((x) => x.c).sort(), [200, 409, 409]);
+  const f = r.find((x) => x.c === 200); assert.equal(f.achats.length, 1); assert.equal(f.achats[0].statut, 'PAYE'); assert.ok(f.achats[0].resilie); assert.equal(f.resiliations[0].avant, fin);
+  const s2 = await st(); assert.deepEqual([s2.total, s2.net, s2.nombre, avant.enCours.acces_rp, s2.enCours.acces_rp], [avant.total, avant.net, avant.nombre, 2, 1]);
+  w.avance(1000); const moi = await w.api('/api/moi', { j: 'awa' }); assert.ok(moi.rpJusqua < fin - 4 * J); assert.equal(moi.rpRequis, true);
+  await w.api('/api/callback/' + a + '/' + (await base.vente(a)).jeton, { b: { status: 'SUCCESSFUL' } }); assert.equal((await w.api('/api/moi', { j: 'awa' })).rpJusqua, moi.rpJusqua);      // un vieux retour ne rend pas l'accès
+  assert.equal((await chef('retablir', { uid: 'bou_b', id: f.resiliations[0].id })).c, 409);
+  const b = await chef('retablir', { uid: 'awa', id: f.resiliations[0].id }); assert.equal(b.rpJusqua, fin + 1000); assert.deepEqual([b.achats[0].resilie, b.achats[0].fin], [null, fin + 1000]); assert.equal((await chef('retablir', { uid: 'awa', id: f.resiliations[0].id })).c, 409);
+  await chef('resilier', { uid: 'awa', quoi: 'rp' }); await o('awa', 'acces_rp'); const n = (await chef('chercher', { texte: 'awa' })).joueurs[0]; assert.ok(n.rpJusqua > fin); assert.deepEqual(n.achats.map((x) => !!x.resilie), [false, true]);
+  assert.equal((await chef('resilier', { uid: 'awa', quoi: 'magal' })).c, 400); assert.equal((await chef('resilier', { uid: 'awa', quoi: 'sans_pub' })).c, 409);
 });

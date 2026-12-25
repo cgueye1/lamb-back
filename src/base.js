@@ -3,6 +3,8 @@ import mysql from 'mysql2/promise';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 export const JOUR = 86400000;
+/** Les accès qui durent : la case du joueur et l'article qui les donne. */
+export const ACCES = { rp: ['rpJusqua', 'acces_rp'], sans_pub: ['sansPubJusqua', 'sans_pub_30'] };
 export const jourDe = (ms) => new Date(ms).toISOString().slice(0, 10);      // heure de Dakar = UTC
 
 // Prix de l'iPhone en euros (0 = pas en vente) ; commission d'InTouch en %.
@@ -18,7 +20,7 @@ const JEU = { boutique_active: true, magal_payant: true, abonnement_actif: true,
 const TESTEURS = { emails: [], prix: 1 };
 // magal_offerts : donnés une seule fois à chaque joueur du Sénégal.
 // L'accès au monde RP, pour les joueurs du Sénégal seulement (le jeu regarde le pays). prix_net = ce qu'il te reste après InTouch.
-const RP = { payant: true, prix_net: 100, jours: 30, magal_offerts: 1 };
+const RP = { payant: true, prix_net: 100, jours: 7, magal_offerts: 1 };
 export const DEPART = { boutique: BOUTIQUE, intouch: INTOUCH, jeu: JEU, testeurs: TESTEURS, rp: RP };
 export const SECRETS = ['login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password'];
 
@@ -30,6 +32,7 @@ const TABLES = [
     KEY ventes_statut (statut, cree), KEY ventes_paye (paye), KEY ventes_cree (cree)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS joueurs (uid ${ID(128)} PRIMARY KEY, magal INT NOT NULL DEFAULT 0, argent BIGINT NOT NULL DEFAULT 0, sansPubJusqua BIGINT NOT NULL DEFAULT 0, rpJusqua BIGINT NOT NULL DEFAULT 0, cadeau BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB`,
   `CREATE TABLE IF NOT EXISTS prises (uid ${ID(128)}, cle ${ID(64)}, quoi ${ID(10)}, n BIGINT NOT NULL, le BIGINT NOT NULL, PRIMARY KEY (uid, cle)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS resiliations (id INT AUTO_INCREMENT PRIMARY KEY, uid ${ID(128)}, quoi ${ID(10)}, avant BIGINT NOT NULL, le BIGINT NOT NULL, par VARCHAR(255) NOT NULL, retabli BIGINT, KEY resiliations_uid (uid)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS reglages (nom ${ID(20)} PRIMARY KEY, valeur TEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
 
@@ -38,7 +41,7 @@ export async function ouvrir(acces, cleSecrete) {
   const pool = mysql.createPool({ ...acces, connectionLimit: 5, connectTimeout: 10000, charset: 'utf8mb4', decimalNumbers: true, enableKeepAlive: true });
   try { for (const t of TABLES) await pool.query(t); } catch (e) { await pool.end().catch(() => {}); throw e; }
   // colonnes ajoutées le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
-  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'ventes ADD COLUMN journal MEDIUMTEXT', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
+  for (const a of ['ventes ADD COLUMN telephone VARCHAR(20)', 'ventes ADD COLUMN journal MEDIUMTEXT', 'ventes ADD COLUMN fin BIGINT', 'ventes ADD COLUMN resilie BIGINT', 'joueurs ADD COLUMN rpJusqua BIGINT NOT NULL DEFAULT 0', 'joueurs ADD COLUMN cadeau BIGINT NOT NULL DEFAULT 0'])
     try { await pool.query(`ALTER TABLE ${a}`); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
   // références « lambji_… » : plus longues que les premières (25-12-2026)
   try { await pool.query(`ALTER TABLE ventes MODIFY id ${ID(40)}`); } catch (e) { await pool.end().catch(() => {}); throw e; }
@@ -61,6 +64,10 @@ export async function ouvrir(acces, cleSecrete) {
 
   const chiffrer = (t) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', cle, iv); const x = Buffer.concat([c.update(t, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), x]).toString('base64'); };
   const dechiffrer = (t) => { const b = Buffer.from(t, 'base64'), d = createDecipheriv('aes-256-gcm', cle, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); };
+
+  /** Une ligne de vente comme la page admin la montre. */
+  const montrer = ({ gain, fin, ...v }) => { const g = JSON.parse(gain), jours = g.rp || g.jours || 0; return { ...v, jours, fin: jours && v.paye ? fin || v.paye + jours * JOUR : null }; };
+  const LIGNE = 'id, uid, email, telephone, article, gain, montant, net, statut, cree, paye, fin, resilie';
 
   return {
     q, fermer: () => pool.end(),
@@ -85,7 +92,10 @@ export async function ouvrir(acces, cleSecrete) {
       if (!v || v.statut === 'PAYE') return false;
       const g = JSON.parse(v.gain), j = await fiche(c, v.uid);
       await q("UPDATE ventes SET statut = 'PAYE', paye = ? WHERE id = ?", [t, id], c);
-      await garder(c, v.uid, { magal: j.magal + (g.magal || 0), argent: j.argent + (g.argent || 0), sansPubJusqua: g.jours ? Math.max(t, j.sansPubJusqua) + g.jours * JOUR : j.sansPubJusqua, rpJusqua: g.rp ? Math.max(t, j.rpJusqua) + g.rp * JOUR : j.rpJusqua });
+      const n = { magal: j.magal + (g.magal || 0), argent: j.argent + (g.argent || 0), sansPubJusqua: g.jours ? Math.max(t, j.sansPubJusqua) + g.jours * JOUR : j.sansPubJusqua, rpJusqua: g.rp ? Math.max(t, j.rpJusqua) + g.rp * JOUR : j.rpJusqua };
+      await garder(c, v.uid, n);
+      // jusqu'à quand cet achat donne accès (il s'ajoute à ce qui reste déjà)
+      if (g.rp || g.jours) await q('UPDATE ventes SET fin = ? WHERE id = ?', [g.rp ? n.rpJusqua : n.sansPubJusqua, id], c);
       return true;
     }),
     /** Les Magal offerts : une seule fois par compte (cadeau = quand). */
@@ -104,16 +114,53 @@ export async function ouvrir(acces, cleSecrete) {
       return { pris: n, joueur: j };
     }),
     accesRp: async (t) => (await un('SELECT COUNT(*) n FROM joueurs WHERE rpJusqua > ?', [t])).n,
-    async stats(du, au) {
-      const p = [Date.parse(du), Date.parse(au) + JOUR], S = 'COUNT(*) nombre, COALESCE(SUM(montant), 0) total, COALESCE(SUM(net), 0) net', W = "FROM ventes WHERE montant > 0 AND statut = 'PAYE' AND paye >= ? AND paye < ?";
+    async stats(du, au, article = '', t = Date.now()) {
+      const p = [Date.parse(du), Date.parse(au) + JOUR, ...(article ? [article] : [])], S = 'COUNT(*) nombre, COALESCE(SUM(montant), 0) total, COALESCE(SUM(net), 0) net', W = "FROM ventes WHERE montant > 0 AND statut = 'PAYE' AND paye >= ? AND paye < ?" + (article ? ' AND article = ?' : '');
       return {
-        du, au, ...await un(`SELECT ${S}, COUNT(DISTINCT uid) joueurs ${W}`, p),
+        du, au, enCours: { acces_rp: await this.accesRp(t), sans_pub_30: (await un('SELECT COUNT(*) n FROM joueurs WHERE sansPubJusqua > ?', [t])).n }, ...await un(`SELECT ${S}, COUNT(DISTINCT uid) joueurs ${W}`, p),
         jours: await q(`SELECT DATE_FORMAT(DATE_ADD('1970-01-01 00:00:00', INTERVAL FLOOR(paye / 1000) SECOND), '%Y-%m-%d') jour, ${S} ${W} GROUP BY jour ORDER BY jour`, p),
         articles: await q(`SELECT article, ${S} ${W} GROUP BY article ORDER BY total DESC`, p),
       };
     },
-    ventes: (du, au) => q('SELECT id, email, telephone, article, montant, net, statut, cree, paye FROM ventes WHERE COALESCE(paye, cree) >= ? AND COALESCE(paye, cree) < ? ORDER BY COALESCE(paye, cree) DESC LIMIT 5000', [Date.parse(du), Date.parse(au) + JOUR]),
+    async ventes(du, au, article = '') {
+      const l = await q(`SELECT ${LIGNE} FROM ventes WHERE COALESCE(paye, cree) >= ? AND COALESCE(paye, cree) < ?` + (article ? ' AND article = ?' : '') + ' ORDER BY COALESCE(paye, cree) DESC LIMIT 5000', [Date.parse(du), Date.parse(au) + JOUR, ...(article ? [article] : [])]);
+      return l.map(montrer);
+    },
+    /** Joueurs trouvés par un bout d'e-mail, de numéro Wave ou de commande, ou par l'identifiant Firebase exact ; 30 au plus, les derniers actifs d'abord. */
+    async chercher(texte) {
+      const b = (x) => '%' + x.replace(/[\\%_]/g, '\\$&') + '%', tel = texte.replace(/[\s.()-]/g, '').replace(/^(\+|00)?221(?=7)/, '');
+      const ou = ['uid = ?', 'email LIKE ?', 'id LIKE ?'], p = [/^[\x20-\x7e]+$/.test(texte) ? texte : '', b(texte), b(/^[\x20-\x7e]+$/.test(texte) ? texte : '?')];
+      if (/^\d{3,9}$/.test(tel)) { ou.push('telephone LIKE ?'); p.push(b(tel)); }
+      const l = await q(`SELECT uid FROM ventes WHERE ${ou.join(' OR ')} GROUP BY uid ORDER BY MAX(cree) DESC LIMIT 31`, p);
+      if (!l.length && p[0] && await un('SELECT uid FROM joueurs WHERE uid = ?', [texte])) l.push({ uid: texte });      // jamais rien acheté
+      return { joueurs: await Promise.all(l.slice(0, 30).map((x) => this.dossier(x.uid))), plus: l.length > 30 };
+    },
+    async dossier(uid) {
+      const achats = (await q(`SELECT ${LIGNE} FROM ventes WHERE uid = ? ORDER BY cree DESC LIMIT 200`, [uid])).map(montrer);
+      const voir = (k) => [...new Set(achats.map((a) => a[k]).filter(Boolean))];
+      return { uid, emails: voir('email'), telephones: voir('telephone'), ...await this.joueur(uid), achats, resiliations: await q('SELECT id, quoi, avant, le, par, retabli FROM resiliations WHERE uid = ? ORDER BY id DESC', [uid]) };
+    },
+    /** Coupe l'accès maintenant. Les ventes restent payées, seulement marquées. Faux s'il n'y avait rien à couper. */
+    resilier: (uid, quoi, par, t) => transaction(async (c) => {
+      const [k, article] = ACCES[quoi], j = await un(JOUEUR + ' FOR UPDATE', [uid], c);
+      if (!j || j[k] <= t) return false;
+      await q('INSERT INTO resiliations (uid, quoi, avant, le, par) VALUES (?, ?, ?, ?, ?)', [uid, quoi, j[k], t, par], c);
+      await q("UPDATE ventes SET resilie = ? WHERE uid = ? AND article = ? AND statut = 'PAYE' AND resilie IS NULL AND (fin IS NULL OR fin > ?)", [t, uid, article, t], c);
+      await garder(c, uid, { ...j, [k]: t });
+      return true;
+    }),
+    /** Une erreur : le joueur retrouve le temps qui lui restait, en plus de ce qu'il a racheté depuis. Une seule fois. */
+    retablir: (uid, id, t) => transaction(async (c) => {
+      const j = await un(JOUEUR + ' FOR UPDATE', [uid], c), r = await un('SELECT * FROM resiliations WHERE id = ? AND uid = ? FOR UPDATE', [id, uid], c);
+      if (!j || !r || r.retabli) return false;
+      const [k, article] = ACCES[r.quoi], fin = Math.max(t, j[k]) + (r.avant - r.le);
+      await q('UPDATE resiliations SET retabli = ? WHERE id = ?', [t, id], c);
+      await q('UPDATE ventes SET fin = COALESCE(fin, paye) + ?, resilie = NULL WHERE uid = ? AND article = ? AND resilie = ? AND fin IS NOT NULL', [fin - r.avant, uid, article, r.le], c);
+      await q('UPDATE ventes SET resilie = NULL WHERE uid = ? AND article = ? AND resilie = ?', [uid, article, r.le], c);
+      await garder(c, uid, { ...j, [k]: fin });
+      return true;
+    }),
     /** Copie de toutes les tables (les clés InTouch y restent chiffrées). */
-    async copie() { const r = {}; for (const t of ['ventes', 'joueurs', 'prises', 'reglages']) r[t] = await q(`SELECT * FROM ${t}`); return r; },
+    async copie() { const r = {}; for (const t of ['ventes', 'joueurs', 'prises', 'resiliations', 'reglages']) r[t] = await q(`SELECT * FROM ${t}`); return r; },
   };
 }

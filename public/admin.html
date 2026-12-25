@@ -5,12 +5,12 @@
 @media(prefers-color-scheme:dark){:root{--fond:#101010;--carte:#191919;--encre:#efefef;--gris:#9c9c9c;--trait:#2c2c2c;--axe:#474747;--serie:#338ced;--bon:#53c556;--mal:#ff8583}}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--fond);color:var(--encre);font:15px/1.45 system-ui,sans-serif}
 header{background:#161616;color:#ffc928;padding:14px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}h1{font-size:19px;margin:0;flex:1}header a,header button{color:#fff}
-main{max-width:1060px;margin:0 auto;padding:20px 16px 60px}h2{font-size:16px;margin:0 0 4px}section.c{background:var(--carte);border-radius:14px;padding:18px;margin:0 0 16px}
+main{max-width:1500px;margin:0 auto;padding:20px 16px 60px}h2{font-size:16px;margin:0 0 4px}section.c{background:var(--carte);border-radius:14px;padding:18px;margin:0 0 16px}
 nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}button{font:inherit;border:0;border-radius:20px;min-height:40px;padding:8px 16px;background:var(--trait);color:inherit;cursor:pointer}
 button[aria-pressed=true],button[aria-selected=true]{background:var(--encre);color:var(--carte)}button.o{background:#ffc928;color:#161616;font-weight:700}button.t{background:none;text-decoration:underline;padding:8px}
 :focus-visible{outline:3px solid var(--serie);outline-offset:2px}.ligne{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
-input{font:inherit;color:inherit;background:var(--carte);border:1px solid var(--axe);border-radius:9px;padding:8px 10px;min-height:40px;max-width:100%}input[type=checkbox]{min-height:0;width:20px;height:20px}
-.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}.kpi div{background:var(--carte);border-radius:14px;padding:14px 18px}.kpi span{color:var(--gris);display:block}.kpi b{font-size:25px;font-weight:650}
+input,select{font:inherit;color:inherit;background:var(--carte);border:1px solid var(--axe);border-radius:9px;padding:8px 10px;min-height:40px;max-width:100%}input[type=checkbox]{min-height:0;width:20px;height:20px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}.kpi div{background:var(--carte);border-radius:14px;padding:14px 18px}.kpi span{color:var(--gris);display:block}.kpi b{font-size:25px;font-weight:650}
 .g,small{color:var(--gris)}svg{display:block;width:100%;overflow:visible}svg text{fill:var(--gris);font-size:12px;font-variant-numeric:tabular-nums}
 .defile{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--trait);white-space:nowrap}th{color:var(--gris);font-weight:500}.n{text-align:right}
 #bulle{position:fixed;pointer-events:none;background:var(--encre);color:var(--carte);border-radius:9px;padding:8px 11px;font-size:13px;z-index:9;white-space:pre-line}
@@ -23,16 +23,20 @@ form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap
 <p id="message" role="status">Chargement…</p>
 <button class="o" id="connexion" hidden>Se connecter avec Google</button>
 <div id="espace" hidden>
-  <nav role="tablist" id="onglets"><button role="tab" data-o="ventes">Ventes</button><button role="tab" data-o="prix">Prix</button><button role="tab" data-o="rp">Monde RP</button><button role="tab" data-o="jeu">Boutons du jeu</button><button role="tab" data-o="intouch">InTouch</button></nav>
+  <nav role="tablist" id="onglets"><button role="tab" data-o="ventes">Ventes</button><button role="tab" data-o="joueurs">Joueurs</button><button role="tab" data-o="prix">Prix</button><button role="tab" data-o="rp">Monde RP</button><button role="tab" data-o="jeu">Boutons du jeu</button><button role="tab" data-o="intouch">InTouch</button></nav>
 
   <div data-p="ventes">
-    <div class="ligne" id="periodes"><button data-j="0">Aujourd’hui</button><button data-j="6">7 jours</button><button data-j="29">30 jours</button><button data-j="mois">Ce mois</button><button data-j="an">Cette année</button><label>Du <input type="date" id="du"></label><label>au <input type="date" id="au"></label></div>
-    <div class="kpi"><div><span>Chiffre d’affaires</span><b id="k1"></b></div><div><span>Net après InTouch</span><b id="k2"></b></div><div><span>Ventes payées</span><b id="k3"></b></div><div><span>Joueurs acheteurs</span><b id="k4"></b></div></div>
+    <div class="ligne" id="periodes"><button data-j="0">Aujourd’hui</button><button data-j="6">7 jours</button><button data-j="29">30 jours</button><button data-j="mois">Ce mois</button><button data-j="an">Cette année</button><label>Du <input type="date" id="du"></label><label>au <input type="date" id="au"></label><label>Type d’achat <select id="type"><option value="">Tous</option><option value="acces_rp">Monde RP</option><option value="magal_2">2 Magal</option><option value="sac_petit">Petit sac</option><option value="sac_grand">Grand sac</option><option value="sans_pub_30">Sans publicité</option></select></label></div>
+    <div class="kpi"><div><span>Chiffre d’affaires</span><b id="k1"></b></div><div><span>Net après InTouch</span><b id="k2"></b></div><div><span>Ventes payées</span><b id="k3"></b></div><div><span>Joueurs acheteurs</span><b id="k4"></b></div><div id="c5"><span>Accès RP en cours</span><b id="k5"></b></div><div id="c6"><span>Sans pub en cours</span><b id="k6"></b></div></div>
     <p class="g">Ventes par Wave seulement. Les ventes iPhone sont dans App Store Connect.</p>
     <section class="c"><h2 id="titreCourbe"></h2><p class="g" id="vide" hidden>Aucune vente sur cette période.</p><div id="courbe"></div></section>
     <section class="c"><h2>Chiffre d’affaires par article (FCFA)</h2><div id="articles"></div></section>
-    <section class="c"><div class="ligne"><h2 style="flex:1">Paiements</h2><button id="csv">Télécharger pour Excel</button></div><div class="defile"><table><thead><tr><th>Date (Dakar)</th><th>Article</th><th>Compte</th><th>Téléphone</th><th class="n">Montant</th><th class="n">Net</th><th>État</th><th></th><th>Commande</th></tr></thead><tbody id="liste"></tbody></table></div><p class="g" id="reste"></p></section>
+    <section class="c"><div class="ligne"><h2 style="flex:1">Paiements</h2><button id="csv">Télécharger pour Excel</button></div><div class="defile"><table><thead><tr><th>Date (Dakar)</th><th>Article</th><th>État</th><th>Durée</th><th>Actif jusqu’au</th><th class="n">Montant</th><th class="n">Net</th><th>Compte</th><th>Téléphone</th><th></th><th>Commande</th></tr></thead><tbody id="liste"></tbody></table></div><p class="g" id="reste"></p></section>
   </div>
+
+  <div data-p="joueurs" hidden><section class="c"><h2>Chercher un joueur</h2><p class="g">Numéro Wave, e-mail, n° de commande ou identifiant Firebase (UID). Un morceau suffit, sauf pour l’UID. Un joueur qui n’a jamais commencé de paiement se trouve seulement par son UID.</p>
+    <form class="ligne" id="fCherche" style="margin:12px 0 0"><input type="search" id="qui" aria-label="Numéro, e-mail, commande ou UID" placeholder="77 123 45 67 ou nom@gmail.com" minlength="3" maxlength="254" required autocomplete="off" style="flex:1;min-width:220px"><button class="o">Chercher</button></form></section>
+    <div id="joueurs"></div></div>
 
   <div data-p="prix" hidden><section class="c"><h2>Prix</h2><p class="g">Prix payé = prix iPhone en FCFA ÷ (1 − commission), arrondi au-dessus. 0 = pas en vente.</p>
     <form class="f" id="fPrix"><label class="case tout"><input type="checkbox" name="ouverte"> Boutique Android ouverte (paiement Wave dans le jeu)</label>
@@ -41,7 +45,7 @@ form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap
 
   <div data-p="rp" hidden><section class="c"><h2>Accès au monde RP (joueurs du Sénégal)</h2><p class="g">L’arène reste gratuite. Au Sénégal, le joueur paie par Wave pour entrer dans le monde RP. Ailleurs, l’entrée est libre. Lu à partir de <b>Android 78</b> et <b>iOS 1.54</b>.</p>
     <form class="f" id="fRp"><label class="case tout"><input type="checkbox" name="payant"> Monde RP payant au Sénégal</label>
-    <label>Ce que tu veux recevoir, après InTouch (FCFA)<input type="number" step="1" min="1" max="100000" name="prix_net" required><small id="rpPrix"></small></label><label>Durée de l’accès (jours)<input type="number" step="1" min="1" max="366" name="jours" required><small>30 = un mois. Un nouveau prix ou une nouvelle durée compte pour les prochains achats.</small></label><label>Magal offerts à chaque joueur du Sénégal<input type="number" step="1" min="0" max="10" name="magal_offerts" required><small>Une seule fois par compte. 0 = aucun.</small></label><button class="o tout">Enregistrer</button></form>
+    <label>Ce que tu veux recevoir, après InTouch (FCFA)<input type="number" step="1" min="1" max="100000" name="prix_net" required><small id="rpPrix"></small></label><label>Durée de l’accès (jours)<input type="number" step="1" min="1" max="366" name="jours" required><small>7 = une semaine, 30 = un mois. Un nouveau prix ou une nouvelle durée compte pour les prochains achats.</small></label><label>Magal offerts à chaque joueur du Sénégal<input type="number" step="1" min="0" max="10" name="magal_offerts" required><small>Une seule fois par compte. 0 = aucun.</small></label><button class="o tout">Enregistrer</button></form>
     <p id="rpActifs"></p></section></div>
 
   <div data-p="jeu" hidden><section class="c"><h2>Boutons du jeu</h2><p class="g">Lus à partir de <b>iOS 1.53</b> et <b>Android 76</b>, à chaque lancement et toutes les 30 minutes. Les abonnés restent toujours sans pub. Au Sénégal, le premier Magal est offert (onglet Monde RP) ; ensuite il est payant, sauf si tu décoches « Magal payant » ou coches « Tout gratuit ».</p>

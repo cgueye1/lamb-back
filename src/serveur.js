@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { articles, net, prixPourNet } from './articles.js';
-import { DEPART, JOUR, SECRETS, jourDe } from './base.js';
+import { ACCES, DEPART, JOUR, SECRETS, jourDe } from './base.js';
 import { openapi } from './openapi.js';
 
 class Refus extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -133,6 +133,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     if (!D.test(du) || !D.test(au) || Number.isNaN(Date.parse(du)) || Number.isNaN(Date.parse(au)) || du > au) throw new Refus(400, 'Dates : du=AAAA-MM-JJ et au=AAAA-MM-JJ');
     return [du, au];
   }
+  const type = (url) => { const a = url.searchParams.get('article') || ''; if (!/^[a-z0-9_]{0,40}$/.test(a)) throw new Refus(400, 'Article inconnu'); return a; };
   const vueIntouch = async () => { let c; try { c = await base.reglage('intouch'); } catch { c = { ...DEPART.intouch }; } return { ...c, ...Object.fromEntries(SECRETS.map((k) => [k, ''])), remplis: SECRETS.filter((k) => c[k]) }; };
   const vueBoutique = async () => { const c = await base.reglage('boutique'); return { ...c, articles: articles(c).map(({ id, nom, prix }) => ({ id, nom, prix, net: net(prix, c.commission) })) }; };
 
@@ -141,13 +142,13 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   async function espaceAdmin(req, res, url, ch, m) {
     const u = await admin(req);
     let x;
-    if (m === 'GET' && ch === 'stats') return base.stats(...periode(url));
+    if (m === 'GET' && ch === 'stats') return base.stats(...periode(url), type(url), horloge());
     if (m === 'GET' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/journal$/.exec(ch))) {
       const v = await base.vente(x[1]);
       if (!v) throw new Refus(404, 'Commande inconnue');
       return { journal: v.journal || '' };
     }
-    if (m === 'GET' && ch === 'ventes') return { ventes: await base.ventes(...periode(url)) };
+    if (m === 'GET' && ch === 'ventes') return { ventes: await base.ventes(...periode(url), type(url)) };
     if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/valider$/.exec(ch))) {      // l'argent est arrivé, InTouch ne le confirme pas
       if (!await base.vente(x[1])) throw new Refus(404, 'Commande inconnue');
       if (await base.crediter(x[1], horloge())) console.log(`[vente] ${x[1]} validée à la main par ${u.email}`);
@@ -158,6 +159,19 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (!v) throw new Refus(404, 'Commande inconnue');
       const statut = v.statut === 'PAYE' ? 'PAYE' : await verifier(v, true);
       return { statut, detail: details.get(v.id) || '' };
+    }
+    // la recherche est dans le corps : un e-mail ou un numéro n'a rien à faire dans les journaux d'adresses
+    if (m === 'POST' && ch === 'joueurs/chercher') {
+      const d = await corps(req), t = typeof d.texte === 'string' ? d.texte.trim() : '';
+      if (t.length < 3 || t.length > 254) throw new Refus(400, 'Écris au moins 3 lettres ou chiffres');
+      return base.chercher(t);
+    }
+    if (m === 'POST' && (ch === 'joueurs/resilier' || ch === 'joueurs/retablir')) {
+      const d = await corps(req), couper = ch.endsWith('resilier');
+      if (typeof d.uid !== 'string' || !/^[\x21-\x7e]{1,128}$/.test(d.uid) || (couper ? !Object.hasOwn(ACCES, d.quoi) : !Number.isSafeInteger(d.id))) throw new Refus(400, 'Demande invalide');
+      if (!await (couper ? base.resilier(d.uid, d.quoi, u.email, horloge()) : base.retablir(d.uid, d.id, horloge()))) throw new Refus(409, couper ? 'Ce joueur n’a pas d’accès en cours' : 'Déjà rétabli');
+      console.log(`[admin] ${couper ? `accès ${d.quoi} résilié` : `résiliation ${d.id} annulée`} par ${u.uid}, joueur ${d.uid}`);
+      return base.dossier(d.uid);
     }
     if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch' || ch === 'rp') {
       if (m === 'PUT') {

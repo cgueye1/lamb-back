@@ -2,7 +2,7 @@
 
 **Utilisation de tous les jours : voir [GUIDE.md](GUIDE.md).**
 
-Node.js 22 + MySQL. Séparé de BTP Cloud. Le serveur demande **toujours** la confirmation à InTouch avant d'ajouter un achat.
+Node.js 22 + MySQL. Séparé de BTP Cloud. L'achat est ajouté quand InTouch envoie son retour (callback) avec le statut `SUCCESSFUL`.
 
 | Adresse | Pour |
 |---|---|

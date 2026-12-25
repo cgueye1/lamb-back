@@ -33,6 +33,9 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 
 - Choisis une période : aujourd'hui, 7 jours, 30 jours, ce mois, cette année, ou deux dates.
 - **Chiffre d'affaires** : ce que les joueurs ont payé. **Net après InTouch** : ce qu'il te reste, commission enlevée.
+- **Type d'achat** : filtre toute la page (chiffres, graphiques, liste, Excel) sur un seul article : monde RP, sans publicité, Magal, sacs.
+- **Durée** et **Actif jusqu'au** : combien de temps dure chaque achat, et sa date de fin.
+- **Accès RP en cours** et **Sans pub en cours** : combien de joueurs en profitent maintenant.
 - **Télécharger pour Excel** : toutes les lignes de la période.
 
 | État | Ce que ça veut dire |
@@ -43,9 +46,18 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 
 **Un joueur dit « j'ai payé mais je n'ai rien reçu » :**
 1. Cherche son **numéro Wave** ou son adresse dans la liste des paiements (les paiements d'avant le 25-12-2026 n'ont pas de numéro).
-2. Pas « Payé » : clique sur **Revérifier**. Le serveur redemande à InTouch et ajoute l'achat s'il est confirmé. Tu peux cliquer plusieurs fois : un achat n'est jamais ajouté deux fois.
+2. Pas « Payé » : clique sur **Retour InTouch** pour lire le message reçu d'InTouch. S'il n'y en a pas, InTouch n'a pas prévenu le serveur. Si l'argent est bien arrivé dans ton espace InTouch, clique sur **Valider** : un achat n'est jamais ajouté deux fois. (**Revérifier** ne marche que si `partner_id` est rempli dans l'onglet InTouch.)
 3. « Payé » : l'achat est bien sur son compte. Le joueur doit ouvrir le jeu avec internet et **le même compte Google**.
 4. InTouch ne confirme pas : cherche la même référence (`lambji_…`) dans ton espace InTouch.
+
+## Onglet Joueurs
+
+- **Chercher** : numéro Wave, e-mail, n° de commande ou UID Firebase. Un morceau suffit (3 caractères au moins), sauf pour l'UID. Tu peux aussi cliquer sur un compte dans l'onglet Ventes.
+- La fiche montre ses numéros, ses accès en cours, ses Magal et **tous ses paiements**.
+- **Résilier** (Monde RP ou Sans publicité) : l'accès s'arrête tout de suite sur le serveur ; le jeu le voit à sa prochaine demande (5 minutes environ s'il est ouvert avec internet). Les paiements et le chiffre d'affaires ne changent pas : la ligne dit « Résilié le… ». **L'argent n'est pas rendu** : un remboursement se fait à la main, dans Wave ou InTouch.
+- **Rétablir** : annule une résiliation faite par erreur. Le joueur retrouve le temps qui lui restait.
+- Les abonnements pris avec Apple ne sont pas ici : seul le joueur peut les arrêter, dans les réglages de son iPhone.
+- Un joueur qui n'a jamais commencé de paiement Wave se trouve seulement par son UID (à copier dans Firebase > Authentication).
 
 ## Onglet Prix
 
@@ -68,7 +80,7 @@ Lu à partir de **Android 78** et **iOS 1.54**. L'arène reste gratuite. **Au S�
 |---|---|
 | Monde RP payant au Sénégal | décoché : entrée libre pour tous |
 | Ce que tu veux recevoir | 100 FCFA par défaut. La commission InTouch s'ajoute : le joueur paie **105 FCFA**, il te reste 103 FCFA |
-| Durée de l'accès | 30 jours par défaut |
+| Durée de l'accès | 7 jours par défaut. Une valeur déjà enregistrée ici reste la bonne : vérifie qu'il est bien écrit 7 |
 | Magal offerts | 1 par défaut, donné **une seule fois** à chaque joueur du Sénégal, même s'il réinstalle le jeu. 0 = aucun |
 
 - L'accès ne se renouvelle pas tout seul : à la fin, le jeu redemande de payer. La carrière du joueur est gardée.
@@ -114,8 +126,8 @@ Onglet **InTouch** > **Comptes de test à petit prix** : écris une adresse Gmai
 
 1. Dans le jeu Android, le joueur ouvre la boutique, choisit un article et tape son numéro Wave. Il n'a pas d'autre connexion à faire.
 2. L'application Wave s'ouvre, il paie, puis il revient dans le jeu.
-3. InTouch prévient le serveur. Le serveur **redemande toujours la confirmation à InTouch** avant d'ajouter l'achat.
-4. Si le message d'InTouch se perd, le serveur vérifie tout seul pendant 2 jours.
+3. InTouch prévient le serveur (le « callback »). **C'est ce message seul qui décide** : `SUCCESSFUL` et montant suffisant, l'achat est ajouté, même si le téléphone du joueur est éteint. Le message complet est dans les journaux : `[retour InTouch]`.
+4. Si le message d'InTouch se perd, la vente reste « En attente » : utilise **Valider** après avoir vérifié dans ton espace InTouch. (La vérification automatique ne tourne que si `partner_id` est rempli.)
 5. Sur un téléphone Android, la page ramène le joueur dans le jeu (Android 76 et plus), ou montre le bouton **Retourner dans le jeu**.
 6. Le jeu Android récupère l'achat à son ouverture, ou au retour dans le jeu (Android 76 et plus).
 
