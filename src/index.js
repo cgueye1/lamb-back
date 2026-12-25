@@ -1,5 +1,5 @@
 import { ouvrir } from './base.js';
-import { connexion } from './connexion.js';
+import { chercheur, connexion } from './connexion.js';
 import { intouch } from './intouch.js';
 import { serveur } from './serveur.js';
 
@@ -27,7 +27,7 @@ if (cles && !cles.agence && env.INTOUCH_AGENCE) {
   console.log('[intouch] clés enregistrées dans la base');
 }
 
-const s = serveur({ base, intouch: intouch(() => base.reglage('intouch'), base.noter), qui: connexion(env.FIREBASE_PROJECT_ID), env });
+const s = serveur({ base, intouch: intouch(() => base.reglage('intouch'), base.noter), qui: connexion(env.FIREBASE_PROJECT_ID, undefined, chercheur(env.FIREBASE_WEB_API_KEY)), env });
 let occupe = false;
 setInterval(async () => { if (occupe) return; occupe = true; try { await s.balayer(); } catch (e) { console.error(e.message); } occupe = false; }, 10000);
 s.http.listen(Number(env.PORT || 3000), () => console.log('Lamb Ji boutique : prête'));

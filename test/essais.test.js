@@ -5,7 +5,7 @@ import http from 'node:http';
 import { SignJWT, generateKeyPair } from 'jose';
 import { DEPART, ouvrir } from '../src/base.js';
 import { articles, net, prixClient, prixPourNet } from '../src/articles.js';
-import { connexion } from '../src/connexion.js';
+import { chercheur, connexion } from '../src/connexion.js';
 import { digest, intouch } from '../src/intouch.js';
 import { serveur, telephone } from '../src/serveur.js';
 
@@ -54,6 +54,28 @@ test('connexion Google : faux jetons refusés', async () => {
   assert.deepEqual(await qui(await jeton()), { uid: 'u1', email: 'a@b.c', verifie: true });
   assert.equal((await qui(await jeton({ email_verified: false }))).verifie, false); assert.equal((await qui(await jeton({}, { par: 'apple.com' }))).verifie, true); assert.equal((await qui(await jeton({}, { par: 'password' }))).verifie, false);
   for (const o of [{ cle: autre.privateKey }, { aud: 'p2' }, { fin: Math.floor(Date.now() / 1000) - 60 }, { par: 'anonymous' }]) await assert.rejects(qui(await jeton({}, o)));
+});
+test('e-mail absent de la preuve : demandé à Firebase, jamais pour devenir administrateur', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256'); let n = 0, ok = true; const rep = { users: [{ localId: 'u1', providerUserInfo: [{ providerId: 'google.com', email: 'g@h.i' }] }] };
+  const c = chercheur('k', async () => { n++; if (!ok) throw new Error('coupé'); return { ok: true, json: async () => rep }; }), qui = connexion('p1', async () => publicKey, c);
+  const jeton = (uid, x = {}) => new SignJWT({ firebase: { sign_in_provider: 'google.com' }, ...x }).setProtectedHeader({ alg: 'RS256' }).setSubject(uid).setIssuer('https://securetoken.google.com/p1').setAudience('p1').setIssuedAt().setExpirationTime('1h').sign(privateKey);
+  assert.deepEqual(await qui(await jeton('u1')), { uid: 'u1', email: 'g@h.i', verifie: false }); assert.equal((await qui(await jeton('u1', { email_verified: true }))).verifie, false); assert.equal(n, 1);
+  assert.equal((await qui(await jeton('u1', { email: 'a@b.c', email_verified: true }))).email, 'a@b.c'); assert.equal(n, 1);
+  assert.equal((await qui(await jeton('u2'))).email, ''); ok = false; assert.equal((await qui(await jeton('u3'))).email, '');      // un autre compte, ou Firebase coupé
+});
+essai('un vieil achat sans e-mail prend celui du joueur dès qu’il est connu', async () => {
+  await base.creer({ id: '77', uid: 'sans', email: '', article: 'acces_rp', gain: '{"rp":7}', montant: 400, net: 392, cree: Date.UTC(2026, 11, 25, 9), jeton: '' });
+  assert.ok(!(await base.ventes('2026-12-25', '2026-12-25'))[0].email); await base.vu('sans', 'v@w.x', 'iPhone', 5); assert.equal((await base.ventes('2026-12-25', '2026-12-25'))[0].email, 'v@w.x');
+});
+essai('la raison d’un échec est montrée, jamais la preuve ni le journal', async () => {
+  const t = Date.UTC(2026, 11, 25, 9), n = { uid: 'r', email: 'r@y.z', article: 'acces_rp', gain: '{"rp":7}', montant: 400, net: 392, cree: t, jeton: 'secret' };
+  for (const id of ['81', '82', '83', '84']) await base.creer({ id, ...n });
+  await base.noter('81', '2026-12-25 09:00:01 | CRÉATION | HTTP 200 {"status":"INITIATED"}'); await base.noter('81', '2026-12-25 09:31:00 | CALLBACK | POST  {"status":"FAILED","message":"FAILED - Message du dernier paiement non défini"}'); await base.echec('81');
+  await base.noter('82', '2026-12-25 09:01:00 | RETOUR (annulé) | ?x'); await base.noter('83', '2026-12-25 09:02:00 | RETOUR (payé) | ?x'); await base.noter('84', '2026-12-25 09:02:00 | CALLBACK | {"status":"SUCCESSFUL"}'); await base.crediter('84', t);
+  for (const l of [await base.ventes('2026-12-25', '2026-12-25'), (await base.dossier('r')).achats].map((x) => Object.fromEntries(x.map((v) => [v.id, v])))) {
+    assert.match(l[81].motif, /pas revenu.*non défini, 31 min après/); assert.match(l[82].motif, /annulé dans Wave/); assert.equal(l[82].alerte, false); assert.equal(l[83].alerte, true); assert.equal(l[84].motif, undefined);
+    for (const v of Object.values(l)) for (const k of ['journal', 'jeton', 'rappel']) assert.ok(!(k in v), k);
+  }
 });
 essai('achat complet, callbacks en même temps, statistiques', async (w) => {
   const p = await payer(w, 'awa', 'magal_2');

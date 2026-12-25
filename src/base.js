@@ -69,6 +69,17 @@ export async function ouvrir(acces, cleSecrete) {
 
   /** Une ligne de vente comme la page admin la montre. */
   const montrer = ({ gain, fin, ...v }) => { const g = JSON.parse(gain), jours = g.rp || g.jours || 0; return { ...v, jours, fin: jours && v.paye ? fin || v.paye + jours * JOUR : null }; };
+  /** (25-12-2026) Pourquoi un paiement n'aboutit pas, lu dans ce qui est déjà gardé : le retour d'InTouch, et la page où Wave renvoie le joueur. */
+  const TRACES = ", statut <> 'PAYE' AND journal LIKE '%| RETOUR (annulé) |%' annule, statut <> 'PAYE' AND journal LIKE '%| RETOUR (payé) |%' revenu, IF(statut <> 'PAYE' AND LOCATE('| CALLBACK |', journal) > 20, LEFT(SUBSTRING_INDEX(SUBSTRING(journal, LOCATE('| CALLBACK |', journal) - 20), '\n', 1), 1500), NULL) rappel, (SELECT j.appareil FROM joueurs j WHERE j.uid = ventes.uid) appareil";
+  function motif({ annule, revenu, rappel, ...v }) {
+    if (v.statut === 'PAYE') return v;
+    const l = [], dit = /"status"\s*:\s*"([^"]{1,40})"/.exec(rappel || '')?.[1], mot = /"message"\s*:\s*"([^"]{1,200})"/.exec(rappel || '')?.[1], le = rappel ? Date.parse(rappel.slice(0, 19).replace(' ', 'T') + 'Z') : NaN;
+    if (annule) l.push('Le joueur a annulé dans Wave');
+    if (revenu) l.push('ALERTE : Wave l’a renvoyé comme « payé », à vérifier dans Wave');
+    if (!annule && !revenu) l.push('Le joueur n’est pas revenu de la page Wave');
+    if (rappel) l.push(`InTouch : ${mot || dit || 'réponse sans raison'}${Number.isFinite(le) ? `, ${Math.max(0, Math.round((le - v.cree) / 60000))} min après` : ''}`); else l.push('InTouch n’a encore rien dit');
+    return { ...v, alerte: !!revenu, motif: l.join('. ') };
+  }
   const LIGNE = 'id, uid, email, telephone, article, gain, montant, net, statut, cree, paye, fin, resilie';
 
   return {
@@ -127,8 +138,8 @@ export async function ouvrir(acces, cleSecrete) {
       };
     },
     async ventes(du, au, article = '') {
-      const l = await q(`SELECT ${LIGNE} FROM ventes WHERE COALESCE(paye, cree) >= ? AND COALESCE(paye, cree) < ?` + (article ? ' AND article = ?' : '') + ' ORDER BY COALESCE(paye, cree) DESC LIMIT 5000', [Date.parse(du), Date.parse(au) + JOUR, ...(article ? [article] : [])]);
-      return l.map(montrer);
+      const l = await q(`SELECT ${LIGNE.replace('email', "COALESCE(NULLIF(email, ''), (SELECT j.email FROM joueurs j WHERE j.uid = ventes.uid)) email")}${TRACES} FROM ventes WHERE COALESCE(paye, cree) >= ? AND COALESCE(paye, cree) < ?` + (article ? ' AND article = ?' : '') + ' ORDER BY COALESCE(paye, cree) DESC LIMIT 5000', [Date.parse(du), Date.parse(au) + JOUR, ...(article ? [article] : [])]);
+      return l.map((v) => montrer(motif(v)));
     },
     /** Joueurs trouvés par un bout d'e-mail, de numéro Wave ou de commande, ou par l'identifiant Firebase exact ; 30 au plus, les derniers actifs d'abord. */
     async chercher(texte) {
@@ -142,7 +153,7 @@ export async function ouvrir(acces, cleSecrete) {
       return { joueurs: await Promise.all(l.slice(0, 30).map((x) => this.dossier(x.uid))), plus: l.length > 30 };
     },
     async dossier(uid) {
-      const achats = (await q(`SELECT ${LIGNE} FROM ventes WHERE uid = ? ORDER BY cree DESC LIMIT 200`, [uid])).map(montrer);
+      const achats = (await q(`SELECT ${LIGNE}${TRACES} FROM ventes WHERE uid = ? ORDER BY cree DESC LIMIT 200`, [uid])).map((v) => montrer(motif(v)));
       const voir = (k) => [...new Set(achats.map((a) => a[k]).filter(Boolean))];
       const f = await un('SELECT email, appareil, vu FROM joueurs WHERE uid = ?', [uid]);
       return { uid, appareil: f?.appareil || '', vu: f?.vu || 0, emails: [...new Set([...voir('email'), ...(f?.email ? [f.email] : [])])], telephones: voir('telephone'), ...await this.joueur(uid), achats, resiliations: await q('SELECT id, quoi, avant, le, par, retabli FROM resiliations WHERE uid = ? ORDER BY id DESC', [uid]) };
