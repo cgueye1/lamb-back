@@ -12,7 +12,7 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 | https://api.lamb.innov.sn/docs | toi, un développeur | la liste de l'API (Swagger) |
 | https://api.lamb.innov.sn/sante | toi | vérifier que le serveur marche : `{"ok":true}` |
 
-**Où sont les ventes iPhone ?** Dans App Store Connect. Ici, il n'y a que les ventes Wave.
+**Où sont les ventes iPhone ?** Les ventes Apple sont dans App Store Connect. Ici, il y a toutes les ventes Wave, celles des iPhone du Sénégal comprises.
 
 ## Entrer dans /admin
 
@@ -73,7 +73,7 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 | Pubs qui interrompent | décoché : plus de pubs entre les combats ni de bannière. La pub du Thioumikay reste |
 | Combats entre deux pubs | 2 = une pub tous les 2 combats |
 
-**Le Magal est payant dès la première fois**, sur iPhone et sur Android. Sur Android, garde donc la **Boutique Android** ouverte quand l'Android 76 est publié : sinon personne ne peut acheter de Magal.
+**Le Magal est payant dès la première fois**, sur iPhone et sur Android. Sur Android, garde donc la **Boutique Android** ouverte quand l'Android 77 est publié : sinon personne ne peut acheter de Magal.
 
 Les abonnés restent toujours sans pub.
 
@@ -108,13 +108,11 @@ Onglet **InTouch** > **Comptes de test à petit prix** : écris une adresse Gmai
 
 ## Joueurs iPhone
 
-Dans l'application, l'iPhone paie toujours avec **Apple** (règle d'Apple). Un joueur peut aussi venir **de lui-même** sur le site, se connecter avec **Apple** et payer avec Wave : l'iPhone reçoit l'achat à l'ouverture du jeu (iOS 1.53 et plus). Ne parle jamais du site dans l'application ni sur sa page App Store.
+- **Hors du Sénégal** : le joueur paie avec **Apple**, dans le jeu.
+- **Au Sénégal** : le joueur paie avec **Wave**, dans le jeu, comme sur Android (iOS 1.53 et plus). Le jeu regarde le fuseau horaire du téléphone (Africa/Dakar).
+- Si **Boutique Android ouverte** est décochée, l'iPhone au Sénégal repasse à Apple.
 
-Pour ouvrir le bouton **Se connecter avec Apple** du site, une seule fois :
-1. Apple Developer > Identifiers > **+** > **Services IDs**. Description : `Lamb Ji`. Identifiant : `com.wakana.lambji.web`.
-2. Ouvre-le, coche **Sign in with Apple** > **Configure**. Primary App ID : `com.wakana.lambji`. Domaine : `games-b02fa.firebaseapp.com`. Return URL : `https://games-b02fa.firebaseapp.com/__/auth/handler`.
-3. Apple Developer > Keys > **+** > coche **Sign in with Apple**, choisis `com.wakana.lambji`, télécharge le fichier `.p8` et garde-le en lieu sûr.
-4. Firebase > Authentication > Méthode de connexion > **Apple** : ID de service `com.wakana.lambji.web`, ton Team ID, l'ID de la clé et le contenu du `.p8`. **Enregistre.**
+**Risque Apple :** la règle 3.1.1 demande le paiement Apple pour ces achats. Apple peut refuser l'application ou la retirer. **Écris dans la note de vérification** que Wave est proposé au Sénégal : le cacher est plus grave et peut faire fermer le compte développeur.
 
 ## Mettre à jour le serveur
 
