@@ -125,7 +125,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     let x;
     if (m === 'GET' && ch === 'stats') return base.stats(...periode(url));
     if (m === 'GET' && ch === 'ventes') return { ventes: await base.ventes(...periode(url)) };
-    if (m === 'POST' && (x = /^ventes\/(\d{10,20})\/verifier$/.exec(ch))) {
+    if (m === 'POST' && (x = /^ventes\/((?:lambji_)?\d{10,20})\/verifier$/.exec(ch))) {
       const v = await base.vente(x[1]);
       if (!v) throw new Refus(404, 'Commande inconnue');
       return { statut: v.statut === 'PAYE' ? 'PAYE' : await verifier(v) };
@@ -155,7 +155,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       return c;
     }
     if (m === 'POST' && ch === 'intouch/essai') {
-      try { const s = await intouch.statut(`${horloge()}000`, 0); return { repond: s !== 'INJOIGNABLE', code: intouch.codeStatut || 0 }; } catch (e) { throw new Refus(400, e.message); }
+      try { const s = await intouch.statut(`lambji_${horloge()}000`, 0); return { repond: s !== 'INJOIGNABLE', code: intouch.codeStatut || 0 }; } catch (e) { throw new Refus(400, e.message); }
     }
     if (m === 'GET' && ch === 'infos') return { enAttente: (await base.enAttente()).length };
     if (m === 'GET' && ch === 'sauvegarde') {
@@ -186,18 +186,19 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       const t = horloge(), l = (essais.get(u.uid) || []).filter((h) => t - h < 3600000);
       if (l.length >= 8 && !essai && !petit) throw new Refus(429, 'Trop d’essais. Réessaie dans une heure.');
       essais.set(u.uid, [...l, t]);
-      const id = `${t}${randomInt(100, 1000)}`, jeton = randomBytes(16).toString('hex');
+      const jeu = d.jeu === true ? '&jeu=1' : '';      // payé depuis le jeu : la page ne fait que le ramener dans le jeu
+      const id = `lambji_${t}${randomInt(100, 1000)}`, jeton = randomBytes(16).toString('hex');
       if (essai) {
         await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant: 0, net: 0, cree: t, jeton, telephone: tel });
         await base.crediter(id, t);
         console.log(`[test] ${id} acceptée sans InTouch : ${a.id}`);
-        return { commande: id, lien: `${site}/?commande=${id}` };
+        return { commande: id, lien: `${site}/?commande=${id}${jeu}` };
       }
       // écrite avant d'appeler InTouch : un paiement n'est jamais perdu
       await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant, net: net(montant, c.commission), cree: t, jeton, telephone: tel });
       vus.set(id, t);
       try {
-        const r = await intouch.creer({ id, montant, telephone: tel, email: u.email || env.CONTACT_EMAIL || 'joueur@lamb.innov.sn', retour: `${site}/?commande=${id}`, annulation: `${site}/?commande=${id}&annule=1`, callback: `${site}/api/callback/${id}/${jeton}` });
+        const r = await intouch.creer({ id, montant, telephone: tel, email: u.email || env.CONTACT_EMAIL || 'joueur@lamb.innov.sn', retour: `${site}/?commande=${id}${jeu}`, annulation: `${site}/?commande=${id}&annule=1${jeu}`, callback: `${site}/api/callback/${id}/${jeton}` });
         return { commande: id, lien: r.lien };
       } catch (e) {
         console.error(`[vente] ${id} non créée : ${e.name === 'Error' ? e.message : e.name}`);
@@ -205,7 +206,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
         throw new Refus(502, 'Wave ne répond pas. Rien n’a été payé, réessaie.');
       }
     }
-    if ((x = /^\/api\/callback\/(\d{10,20})\/([0-9a-f]{32})$/.exec(ch)) && ['POST', 'GET', 'PUT'].includes(m)) {
+    if ((x = /^\/api\/callback\/((?:lambji_)?\d{10,20})\/([0-9a-f]{32})$/.exec(ch)) && ['POST', 'GET', 'PUT'].includes(m)) {
       // Le callback ne crédite rien lui-même : il dit seulement qu'il faut demander la vérité à InTouch.
       const v = await base.vente(x[1]);
       if (!v || v.jeton !== x[2]) throw new Refus(404, 'Inconnu');
@@ -213,7 +214,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (v.statut !== 'PAYE') await verifier(v);
       return { ok: true };
     }
-    if (m === 'GET' && (x = /^\/api\/paiements\/(\d{10,20})$/.exec(ch))) {
+    if (m === 'GET' && (x = /^\/api\/paiements\/((?:lambji_)?\d{10,20})$/.exec(ch))) {
       const u = await joueur(req), v = await base.vente(x[1]);
       if (!v || v.uid !== u.uid) throw new Refus(404, 'Commande inconnue');
       if (v.statut !== 'ATTENTE') return { statut: v.statut };

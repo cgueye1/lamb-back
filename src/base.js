@@ -22,7 +22,7 @@ export const SECRETS = ['login_agent', 'password_agent', 'secure_code', 'api_use
 // Les identifiants distinguent majuscules et minuscules : sans « ascii_bin », MySQL confondrait deux joueurs.
 const ID = (n) => `VARCHAR(${n}) CHARACTER SET ascii COLLATE ascii_bin NOT NULL`;
 const TABLES = [
-  `CREATE TABLE IF NOT EXISTS ventes (id ${ID(20)} PRIMARY KEY, uid ${ID(128)}, email VARCHAR(255), article ${ID(40)}, gain VARCHAR(255) NOT NULL,
+  `CREATE TABLE IF NOT EXISTS ventes (id ${ID(40)} PRIMARY KEY, uid ${ID(128)}, email VARCHAR(255), article ${ID(40)}, gain VARCHAR(255) NOT NULL,
     montant INT NOT NULL, net INT NOT NULL, statut ${ID(10)}, cree BIGINT NOT NULL, paye BIGINT, jeton ${ID(32)},
     KEY ventes_statut (statut, cree), KEY ventes_paye (paye), KEY ventes_cree (cree)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS joueurs (uid ${ID(128)} PRIMARY KEY, magal INT NOT NULL DEFAULT 0, argent BIGINT NOT NULL DEFAULT 0, sansPubJusqua BIGINT NOT NULL DEFAULT 0) ENGINE=InnoDB`,
@@ -36,6 +36,8 @@ export async function ouvrir(acces, cleSecrete) {
   try { for (const t of TABLES) await pool.query(t); } catch (e) { await pool.end().catch(() => {}); throw e; }
   // colonne ajoutée le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
   try { await pool.query('ALTER TABLE ventes ADD COLUMN telephone VARCHAR(20)'); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
+  // références « lambji_… » : plus longues que les premières (25-12-2026)
+  try { await pool.query(`ALTER TABLE ventes MODIFY id ${ID(40)}`); } catch (e) { await pool.end().catch(() => {}); throw e; }
   const q = async (s, a = [], c = pool) => (await c.execute(s, a))[0];
   const un = async (...x) => (await q(...x))[0];
 

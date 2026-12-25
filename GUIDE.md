@@ -7,7 +7,7 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 | Page | Pour qui | À quoi elle sert |
 |---|---|---|
 | https://api.lamb.innov.sn/admin | toi | ventes, prix, boutons du jeu, InTouch |
-| https://api.lamb.innov.sn/ | joueurs Android | acheter avec Wave |
+| https://api.lamb.innov.sn/ | retour après Wave | ramène le joueur dans le jeu |
 | https://api.lamb.innov.sn/confidentialite | tout le monde, Apple | politique de confidentialité |
 | https://api.lamb.innov.sn/docs | toi, un développeur | la liste de l'API (Swagger) |
 | https://api.lamb.innov.sn/sante | toi | vérifier que le serveur marche : `{"ok":true}` |
@@ -22,7 +22,7 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 
 ## À faire une seule fois, avant de vendre
 
-- [ ] Onglet **Prix** : décoche **Boutique web ouverte** tant qu'InTouch ne répond pas et que l'Android 76 n'est pas publié. Sinon, un joueur paie et ne reçoit rien dans le jeu.
+- [ ] Onglet **Prix** : décoche **Boutique Android ouverte** tant qu'InTouch ne répond pas et que l'Android 76 n'est pas publié. Sinon, un joueur paie et ne reçoit rien dans le jeu.
 - [ ] Onglet **InTouch** : clique sur **InTouch répond-il ?** Si la réponse est non, demande à InTouch d'autoriser l'adresse IP du serveur.
 - [ ] Demande à InTouch si le compte marchand peut servir pour Lamb Ji.
 - [ ] Dokploy : active la sauvegarde automatique de MySQL.
@@ -45,7 +45,7 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 1. Cherche son **numéro Wave** ou son adresse dans la liste des paiements (les paiements d'avant le 25-12-2026 n'ont pas de numéro).
 2. Pas « Payé » : clique sur **Revérifier**. Le serveur redemande à InTouch et ajoute l'achat s'il est confirmé. Tu peux cliquer plusieurs fois : un achat n'est jamais ajouté deux fois.
 3. « Payé » : l'achat est bien sur son compte. Le joueur doit ouvrir le jeu avec internet et **le même compte Google**.
-4. InTouch ne confirme pas : compare avec le numéro de commande dans ton espace InTouch.
+4. InTouch ne confirme pas : cherche la même référence (`lambji_…`) dans ton espace InTouch.
 
 ## Onglet Prix
 
@@ -57,7 +57,7 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 
 - **0 €** : l'article n'est plus en vente.
 - **Commission InTouch** : change-la ici si InTouch change son pourcentage.
-- **Boutique web ouverte**, décochée : plus aucun article en vente. Les paiements déjà commencés sont quand même suivis.
+- **Boutique Android ouverte**, décochée : plus aucun article en vente. Les paiements déjà commencés sont quand même suivis.
 - Les prix changent tout de suite, sans redéployer. Les prix iPhone, eux, se changent dans App Store Connect.
 
 ## Onglet Boutons du jeu
@@ -73,7 +73,7 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 | Pubs qui interrompent | décoché : plus de pubs entre les combats ni de bannière. La pub du Thioumikay reste |
 | Combats entre deux pubs | 2 = une pub tous les 2 combats |
 
-**Le Magal est payant dès la première fois**, sur iPhone et sur Android. Sur Android, garde donc la **Boutique web** ouverte quand l'Android 76 est publié : sinon personne ne peut acheter de Magal.
+**Le Magal est payant dès la première fois**, sur iPhone et sur Android. Sur Android, garde donc la **Boutique Android** ouverte quand l'Android 76 est publié : sinon personne ne peut acheter de Magal.
 
 Les abonnés restent toujours sans pub.
 
@@ -87,8 +87,7 @@ Les abonnés restent toujours sans pub.
 ### Mode test : simuler un achat
 
 1. Coche **Mode test** (en haut de l'onglet InTouch), puis **Enregistrer les clés**.
-2. Ouvre https://api.lamb.innov.sn avec **ton compte administrateur**, choisis un article et valide : il est accepté tout de suite, sans argent.
-3. Ouvre le jeu Android avec **le même compte Google** : l'achat arrive.
+2. Ouvre le jeu Android connecté avec **ton compte administrateur**, va dans la boutique, choisis un article et écris un numéro : il est accepté tout de suite, sans argent.
 
 Ça marche même si la boutique web est fermée. Les autres joueurs ne sont pas concernés. Ces achats sont notés **✔ Test**, à 0 FCFA, et ne comptent pas dans le chiffre d'affaires. Décoche la case quand tu as fini.
 
@@ -98,14 +97,14 @@ Onglet **InTouch** > **Comptes de test à petit prix** : écris une adresse Gmai
 
 ## Comment marche un achat Wave
 
-1. Le joueur ouvre la boutique, se connecte avec **le même compte Google que dans le jeu**, choisit un article et donne son numéro Wave.
-2. Il paie dans Wave.
+1. Dans le jeu Android, le joueur ouvre la boutique, choisit un article et tape son numéro Wave. Il n'a pas d'autre connexion à faire.
+2. L'application Wave s'ouvre, il paie, puis il revient dans le jeu.
 3. InTouch prévient le serveur. Le serveur **redemande toujours la confirmation à InTouch** avant d'ajouter l'achat.
 4. Si le message d'InTouch se perd, le serveur vérifie tout seul pendant 2 jours.
 5. Sur un téléphone Android, la page ramène le joueur dans le jeu (Android 76 et plus), ou montre le bouton **Retourner dans le jeu**.
 6. Le jeu Android récupère l'achat à son ouverture, ou au retour dans le jeu (Android 76 et plus).
 
-Dans l'application Android, ne mets ni bouton ni lien vers cette boutique : Google Play peut le refuser.
+**Risque Google Play :** Google demande en général son propre paiement pour ces achats. Si Google le demande, décoche **Boutique Android ouverte** : la boutique disparaît du jeu Android.
 
 ## Joueurs iPhone
 

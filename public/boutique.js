@@ -36,7 +36,7 @@ async function compte(u) {
   if (!u) return;
   $('compte').textContent = u.email || u.displayName || 'Compte Apple';
   const q = new URLSearchParams(location.search), id = q.get('commande');
-  try { montrer(await appel('/api/boutique')); await solde(); if (/^\d{10,20}$/.test(id || '')) await suivre(id, q.has('annule')); } catch (e) { dire(e.message); }
+  try { montrer(await appel('/api/boutique')); await solde(); if (/^(lambji_)?\d{10,20}$/.test(id || '')) await suivre(id, q.has('annule')); } catch (e) { dire(e.message); }
 }
 function montrer(b) {
   $('essai').hidden = !b.essai && !b.petit; $('essaiTexte').textContent = b.essai ? 'Mode test : rien n’est payé.' : 'Compte de test : vrai paiement Wave, au prix de test.'; $('articles').replaceChildren();
@@ -47,7 +47,14 @@ function montrer(b) {
     s.append(n, t); l.append(r, s, p); $('articles').append(l);
   });
 }
-try { const b = await demarrer(compte); if (!$('articles').children.length) montrer(b); } catch { dire('La boutique ne répond pas. Réessaie dans un moment.'); }
+const depuisJeu = new URLSearchParams(location.search);
+if (depuisJeu.has('jeu')) {
+  // Wave a fini : retour dans le jeu, qui suit le paiement lui-même. Pas de connexion ici.
+  dire(depuisJeu.has('annule') ? 'Paiement annulé. Retourne dans le jeu.' : 'Merci ! Retourne dans le jeu : ton achat arrive dès que Wave confirme.');
+  if (/iPhone|iPad/i.test(navigator.userAgent)) document.querySelector('.jeu').href = 'lambji://achat';
+  $('retour').hidden = false;
+  setTimeout(() => { location.href = document.querySelector('.jeu').href; }, 800);
+} else try { const b = await demarrer(compte); if (!$('articles').children.length) montrer(b); } catch { dire('La boutique ne répond pas. Réessaie dans un moment.'); }
 
 const connecter = (f) => async () => {
   dire('');

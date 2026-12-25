@@ -58,7 +58,7 @@ test('connexion Google : faux jetons refusés', async () => {
 essai('achat complet, callbacks en même temps, statistiques', async (w) => {
   const p = await payer(w, 'awa', 'magal_2');
   assert.equal(p.lien, 'https://pay.wave.com/c/x');
-  const q = w.it.recu[0]; assert.equal(q.b.amount, 665); assert.equal(q.b.serviceCode, 'SNPAIEMENTWAVE'); assert.ok(q.url.includes('loginAgent=l%2B1&passwordAgent=p%262'));
+  const q = w.it.recu[0]; assert.equal(q.b.amount, 665); assert.match(q.b.idFromClient, /^lambji_\d{16}$/); assert.equal(q.b.idFromClient, p.commande); assert.ok(q.b.callback.includes(p.commande)); assert.equal(q.b.serviceCode, 'SNPAIEMENTWAVE'); assert.ok(q.url.includes('loginAgent=l%2B1&passwordAgent=p%262'));
   await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 0);      // InTouch n'a pas confirmé
   w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL' }];
   await Promise.all([1, 2, 3, 4].map(() => w.api(rappel(w), { b: {} })));
@@ -165,4 +165,8 @@ essai('compte Apple sans adresse : paiement possible, un Magal pris à la fois',
   const qui = w.it; await w.api('/api/moi', { j: 'pomme' }); await base.q("INSERT INTO joueurs (uid, magal, argent) VALUES ('pomme', 2, 50000)");
   const u = (cle, quoi = 'magal') => w.api('/api/moi/utiliser', { j: 'pomme', b: { quoi, cle } });
   assert.equal((await u('M-AAAAAAAA')).pris, 1); assert.equal((await u('M-AAAAAAAA')).magal, 1); assert.equal((await u('M-BBBBBBBB')).magal, 0); assert.equal((await u('M-CCCCCCCC')).pris, 0); assert.equal((await u('DDDDDDDD', 'argent')).pris, 50000); assert.ok(qui);
+});
+essai('payé depuis le jeu : la page de retour ramène dans le jeu', async (w) => {
+  await w.api('/api/paiements', { j: 'awa', b: { article: 'magal_2', telephone: '771234567', jeu: true } });
+  const i = w.it.recu.at(-1).b.additionnalInfos; assert.ok(i.return_url.endsWith('&jeu=1') && i.cancel_url.endsWith('&annule=1&jeu=1'));
 });
