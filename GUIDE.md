@@ -59,6 +59,20 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 - Les abonnements pris avec Apple ne sont pas ici : seul le joueur peut les arrêter, dans les réglages de son iPhone.
 - Un joueur qui n'a jamais commencé de paiement Wave se trouve seulement par son UID (à copier dans Firebase > Authentication).
 
+## Lire les logs du jeu (Dokploy > Logs)
+
+Chaque appel du jeu écrit une ligne `[jeu]` : appareil, appel, réponse, durée, compte (UID Firebase), détail. Cherche `[jeu] iPhone` ou `[jeu] Android`.
+
+| Ce que tu vois | Ce que ça veut dire |
+|---|---|
+| seulement `/api/reglages`, jamais `/api/moi` | le jeu n'a pas de preuve de compte : il ne demande donc rien sur le joueur |
+| `/api/moi -> 200 ... accès RP jusqu'au ...` | le compte est reconnu et a payé le RP |
+| `/api/moi -> 200 ... accès RP non, RP à payer oui` | ce compte n'a pas payé : le joueur a peut-être payé avec un **autre compte** (Google / Apple) |
+| `sans pub jusqu'au ...` | ce compte a l'achat « Sans publicité » : pas de pub, Thioumikay compris |
+| `-> 401 ... preuve de compte refusée` | la connexion a expiré ou n'est pas valable |
+
+Les logs ne contiennent jamais le numéro Wave, l'e-mail ni la preuve de compte. Pour les couper : variable `LOGS_JEU=non`.
+
 ## Onglet Prix
 
 Tu écris le prix **de l'iPhone en euros**. Le serveur calcule le prix Wave pour qu'il te reste la même somme après InTouch :

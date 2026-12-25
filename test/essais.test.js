@@ -303,3 +303,15 @@ essai('foule : 300 paiements dans la même milliseconde, puis un joueur qui ach�
   const z = await Promise.all([...m.flatMap((c) => [1, 2, 3, 4, 5].map(() => w.api(c, { b: { status: 'SUCCESSFUL' } }))), ...Array.from({ length: 40 }, (_, i) => w.api('/api/moi/utiliser', { j: 'solo', b: { quoi: 'magal', cle: 'cle-foule-' + (i >> 1) } }))]);
   assert.ok(z.every((x) => x.c === 200)); assert.equal((await base.joueur('solo')).magal + (await base.q("SELECT COUNT(*) n FROM prises WHERE uid = 'solo'"))[0].n, 12);
 });
+essai('logs du jeu : appareil, compte, réponse et raison du refus ; ni preuve, ni numéro, ni e-mail', async (w) => {
+  const dits = [], vrai = console.log; console.log = (x) => dits.push(String(x)); const tel = { 'User-Agent': 'OusmaneSonko/1.55 IOS/26.1' };
+  try {
+    await fetch(w.moi + '/api/reglages', { headers: tel }); await fetch(w.moi + '/api/moi', { headers: tel }); await fetch(w.moi + '/api/moi', { headers: { ...tel, Authorization: 'Bearer secret-faux' } });
+    const p = await payer(w, 'awa', 'acces_rp'); for (let k = 0; k < 3; k++) await w.api('/api/paiements/' + p.commande, { j: 'awa' });
+    await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); await w.api('/api/paiements/' + p.commande, { j: 'awa' }); await fetch(w.moi + '/api/moi', { headers: { ...tel, Authorization: 'Bearer ok-awa' } }); await w.api('/api/admin/infos', { j: 'chef' });
+  } finally { console.log = vrai; }
+  const l = dits.filter((x) => x.startsWith('[jeu]')); assert.equal(l.length, 7, l.join('\n'));
+  assert.match(l[0], /iPhone GET \/api\/reglages -> 200 .*pubs oui, tout gratuit non/); assert.match(l[1], /-> 401 .*non connecté.*aucune preuve/); assert.match(l[2], /-> 401 .*preuve de compte refusée/);
+  assert.match(l[3], /commande lambji_/); assert.match(l[4], /statut ATTENTE/); assert.match(l[5], /statut PAYE/); assert.match(l[6], /compte awa \| accès RP jusqu'au 2027-01-01 10:00, RP à payer oui, sans pub non/);
+  assert.ok(!/secret-faux|ok-awa|771234567|@y\.z/.test(l.join()));
+});

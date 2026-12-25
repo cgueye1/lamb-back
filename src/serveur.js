@@ -110,8 +110,8 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
   }
   async function joueur(req) {
     const j = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
-    if (!j) throw new Refus(401, 'Connecte-toi');
-    try { return await qui(j); } catch { throw new Refus(401, 'Reconnecte-toi'); }
+    if (!j) { req.motif = 'aucune preuve de compte envoyée'; throw new Refus(401, 'Connecte-toi'); }
+    try { const u = await qui(j); req.compte = u; return u; } catch (e) { req.motif = `preuve de compte refusée (${e.code || e.message || 'inconnue'})`; throw new Refus(401, 'Reconnecte-toi'); }
   }
   async function admin(req) {
     const u = await joueur(req);
@@ -296,7 +296,27 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
     throw new Refus(404, 'Introuvable');
   }
 
+  /** Une ligne par appel du jeu (LOGS_JEU=non pour couper) : appareil, compte, durée, réponse. Jamais la preuve de compte, le numéro Wave ni l'adresse e-mail. */
+  const attentes = new Map();      // commande déjà dite « ATTENTE » : le jeu redemande toutes les 3 secondes
+  function noterJeu(req, code, debut, r) {
+    const [ch] = String(req.url).split('?');
+    if (env.LOGS_JEU === 'non' || !ch.startsWith('/api/') || ch.startsWith('/api/admin/') || ch.startsWith('/api/callback')) return;
+    if (r?.statut) { if (r.statut === 'ATTENTE' && attentes.has(ch)) return; if (r.statut === 'ATTENTE') attentes.set(ch, 1); else attentes.delete(ch); if (attentes.size > 1000) attentes.clear(); }
+    const ua = String(req.headers['user-agent'] || ''), appareil = /iphone|ipad|\bios\b|darwin|cfnetwork/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? 'Android' : /mozilla/i.test(ua) ? 'navigateur' : 'autre';
+    const date = (t) => (t > horloge() ? `jusqu'au ${new Date(t).toISOString().slice(0, 16).replace('T', ' ')}` : 'non'), d = [];
+    if (r && 'rpJusqua' in r) d.push(`accès RP ${date(r.rpJusqua)}`, `RP à payer ${r.rpRequis ? 'oui' : 'non'}`, `sans pub ${date(r.sansPubJusqua)}`, `Magal ${r.magal}`, `argent ${r.argent}`);
+    if (r && 'pris' in r) d.push(`pris ${r.pris}`);
+    if (r?.articles) d.push(`articles ${r.articles.map((a) => `${a.id}=${a.prix}F`).join(' ') || 'aucun'}`);
+    if (r && 'pubs_actives' in r) d.push(`pubs ${r.pubs_actives ? 'oui' : 'non'}`, `tout gratuit ${r.tout_gratuit ? 'oui' : 'non'}`, `boutique ${r.boutique_active ? 'oui' : 'non'}`);
+    if (r?.commande) d.push(`commande ${r.commande}`);
+    if (r?.statut) d.push(`statut ${r.statut}`);
+    if (r?.erreur) d.push(`REFUSÉ : ${r.erreur}`);
+    if (req.motif) d.push(req.motif);
+    console.log(`[jeu] ${appareil} ${req.method} ${ch.replace(/[^\w/.-]/g, '').slice(0, 80)} -> ${code} en ${Date.now() - debut} ms | compte ${req.compte?.uid || 'non connecté'} | ${d.join(', ') || 'ok'} | ${ua.replace(/[^\x20-\x7e]/g, '').slice(0, 90)}`);
+  }
+
   const serveurHttp = http.createServer(async (req, res) => {
+    const debut = Date.now();
     for (const [k, v] of Object.entries({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP })) res.setHeader(k, v);
     try {
       const url = new URL(req.url, 'http://x');
@@ -305,6 +325,7 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (page && /^(lambji_)?\d{10,20}$/.test(cde || '')) base.vente(cde).then((v) => v && intouch.noter?.(v.id, v.montant, url.searchParams.has('annule') ? 'RETOUR (annulé)' : 'RETOUR (payé)', url.search)).catch(() => {});
       if (page) { let f = await readFile(page[0]); if (url.pathname === '/confidentialite') f = contact(f.toString()); res.setHeader('Content-Type', page[1]); res.setHeader('Cache-Control', 'no-cache'); res.end(f); return; }
       const r = await route(req, res, url);
+      noterJeu(req, 200, debut, r);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(JSON.stringify(r));
@@ -312,7 +333,9 @@ export function serveur({ base, intouch, qui, env = process.env, horloge = Date.
       if (!(e instanceof Refus)) console.error(`[erreur] ${req.method} ${String(req.url).split('?')[0].replace(/[0-9a-f]{32}/, '…')} : ${e.message}`);
       res.statusCode = e instanceof Refus ? e.code : 500;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ erreur: e instanceof Refus ? e.message : 'Erreur du serveur' }));
+      const r = { erreur: e instanceof Refus ? e.message : 'Erreur du serveur' };
+      noterJeu(req, res.statusCode, debut, r);
+      res.end(JSON.stringify(r));
     }
   });
   return { http: serveurHttp, balayer };
