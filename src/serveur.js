@@ -1,0 +1,222 @@
+import http from 'node:http';
+import { randomBytes, randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { articles, net } from './articles.js';
+import { DEPART, JOUR, SECRETS, jourDe } from './base.js';
+import { openapi } from './openapi.js';
+
+class Refus extends Error { constructor(code, message) { super(message); this.code = code; } }
+
+/** 77 123 45 67, +221771234567... -> 771234567 */
+export function telephone(t) {
+  const n = String(t ?? '').replace(/[\s.()-]/g, '').replace(/^(\+|00)?221(?=\d{9}$)/, '');
+  return /^7\d{8}$/.test(n) ? n : null;
+}
+
+const BORNES = { commission: [0, 30], arrondi: [1, 100], pubs_combats: [1, 20] };
+/** Ne garde que les réglages connus, du bon type et dans des bornes raisonnables. */
+function controler(nom, d, avant) {
+  const v = { ...avant };
+  for (const [k, x] of Object.entries(d)) {
+    const t = typeof DEPART[nom][k];
+    if (!(k in DEPART[nom])) throw new Refus(400, `Réglage inconnu : ${k}`);
+    if (typeof x !== t) throw new Refus(400, `Valeur invalide : ${k}`);
+    if (t === 'number') { const [a, b] = BORNES[k] || [0, 200]; if (!(x >= a && x <= b)) throw new Refus(400, `${k} : entre ${a} et ${b}`); }
+    if (['arrondi', 'pubs_combats'].includes(k) && !Number.isInteger(x)) throw new Refus(400, `${k} : nombre entier`);
+    if (t === 'string') {
+      const s = x.trim();
+      if (SECRETS.includes(k) && !s) continue;                     // vide = inchangé
+      if (k.startsWith('url_') && !/^https:\/\/([a-z0-9-]+\.)*gutouch\.(com|net)\//i.test(s)) throw new Refus(400, `${k} : adresse https de gutouch.com ou gutouch.net`);
+      v[k] = k.startsWith('url_') ? s.replace(/\/+$/, '') : s;
+    } else v[k] = x;
+  }
+  return v;
+}
+
+const STATIQUE = new URL('../public/', import.meta.url);
+const SWAGGER = dirname(createRequire(import.meta.url).resolve('swagger-ui-dist/package.json'));
+const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8', CSS = 'text/css; charset=utf-8';
+const PAGES = {
+  '/': [new URL('index.html', STATIQUE), HTML], '/boutique.js': [new URL('boutique.js', STATIQUE), JS], '/commun.js': [new URL('commun.js', STATIQUE), JS],
+  '/admin': [new URL('admin.html', STATIQUE), HTML], '/admin.js': [new URL('admin.js', STATIQUE), JS],
+  '/confidentialite': [new URL('confidentialite.html', STATIQUE), HTML],
+  '/docs': [new URL('docs.html', STATIQUE), HTML], '/docs.js': [new URL('docs.js', STATIQUE), JS],
+  '/docs/swagger-ui.css': [join(SWAGGER, 'swagger-ui.css'), CSS], '/docs/swagger-ui-bundle.js': [join(SWAGGER, 'swagger-ui-bundle.js'), JS],
+};
+const CSP = "default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://*.googleapis.com https://www.gstatic.com; frame-src https://*.firebaseapp.com https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+/** base, intouch et qui(jeton) sont donnés de l'extérieur : les essais mettent des faux à la place. */
+export function serveur({ base, intouch, qui, env = process.env, horloge = Date.now }) {
+  const site = (env.SITE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const admins = (env.ADMIN_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+  /** L'adresse de contact de la page de confidentialité (CONTACT_EMAIL) ; sinon l'assistance de l'App Store. */
+  const contact = (t) => {
+    const m = /^[^\s<>"'&@]+@[^\s<>"'&@]+$/.test(env.CONTACT_EMAIL || '') ? env.CONTACT_EMAIL : '';
+    return t.replace('%CONTACT_FR%', () => (m ? `E-mail : <a href="mailto:${m}">${m}</a>` : "Utilise le lien « Assistance » de la page de Lamb Ji sur l'App Store."))
+      .replace('%CONTACT_EN%', () => (m ? `Contact: <a href="mailto:${m}">${m}</a>` : 'Contact: use the "App Support" link on the App Store page of Lamb Ji.'));
+  };
+  const vus = new Map();           // commande en attente -> heure de la dernière vérification
+  const essais = new Map();        // uid -> heures des derniers paiements demandés
+  const enCours = new Map();       // une seule vérification à la fois par commande
+
+  function verifier(v) {
+    if (enCours.has(v.id)) return enCours.get(v.id);
+    vus.set(v.id, horloge());
+    const p = (async () => {
+      const s = await intouch.statut(v.id, v.montant), age = horloge() - v.cree;
+      if (s === 'PAYE') {
+        if (await base.crediter(v.id, horloge())) console.log(`[vente] ${v.id} payée : ${v.article}, ${v.montant} FCFA`);
+        return 'PAYE';
+      }
+      // « échec » dans les premières minutes : le joueur est peut-être encore dans Wave
+      if ((s === 'ECHEC' && age > 5 * 60000) || age > 2 * JOUR) { await base.echec(v.id); return 'ECHEC'; }
+      return s === 'INJOIGNABLE' ? 'INJOIGNABLE' : 'ATTENTE';
+    })().finally(() => enCours.delete(v.id));
+    enCours.set(v.id, p);
+    return p;
+  }
+
+  /** Si le callback se perd, le serveur demande lui-même : souvent au début, puis de moins en moins. */
+  async function balayer() {
+    const l = await base.enAttente(), t = horloge();
+    for (const id of vus.keys()) if (!l.some((v) => v.id === id)) vus.delete(id);
+    for (const v of l) {
+      const age = t - v.cree, pause = age < 10 * 60000 ? 20000 : age < 3600000 ? 120000 : 900000;
+      if (t - (vus.get(v.id) || 0) < pause) continue;
+      try { await verifier(v); } catch (e) { console.error(`[vente] ${v.id} : ${e.message}`); }
+    }
+  }
+
+  async function corps(req) {
+    let t = '';
+    for await (const m of req) { t += m; if (t.length > 10000) throw new Refus(413, 'Trop long'); }
+    let j; try { j = JSON.parse(t || '{}'); } catch { throw new Refus(400, 'JSON illisible'); }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Refus(400, 'JSON illisible');
+    return j;
+  }
+  async function joueur(req) {
+    const j = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+    if (!j) throw new Refus(401, 'Connecte-toi');
+    try { return await qui(j); } catch { throw new Refus(401, 'Reconnecte-toi'); }
+  }
+  async function admin(req) {
+    const u = await joueur(req);
+    if (!u.verifie || !admins.includes(u.email.toLowerCase())) throw new Refus(403, 'Ce compte n’est pas administrateur');
+    return u;
+  }
+  function periode(url) {
+    const [du, au] = ['du', 'au'].map((k) => url.searchParams.get(k)), D = /^\d{4}-\d\d-\d\d$/;
+    if (!D.test(du) || !D.test(au) || Number.isNaN(Date.parse(du)) || Number.isNaN(Date.parse(au)) || du > au) throw new Refus(400, 'Dates : du=AAAA-MM-JJ et au=AAAA-MM-JJ');
+    return [du, au];
+  }
+  const vueIntouch = async () => { let c; try { c = await base.reglage('intouch'); } catch { c = { ...DEPART.intouch }; } return { ...c, ...Object.fromEntries(SECRETS.map((k) => [k, ''])), remplis: SECRETS.filter((k) => c[k]) }; };
+  const vueBoutique = async () => { const c = await base.reglage('boutique'); return { ...c, articles: articles(c).map(({ id, nom, prix }) => ({ id, nom, prix, net: net(prix, c.commission) })) }; };
+
+  async function espaceAdmin(req, res, url, ch, m) {
+    const u = await admin(req);
+    let x;
+    if (m === 'GET' && ch === 'stats') return base.stats(...periode(url));
+    if (m === 'GET' && ch === 'ventes') return { ventes: await base.ventes(...periode(url)) };
+    if (m === 'POST' && (x = /^ventes\/(\d{10,20})\/verifier$/.exec(ch))) {
+      const v = await base.vente(x[1]);
+      if (!v) throw new Refus(404, 'Commande inconnue');
+      return { statut: v.statut === 'PAYE' ? 'PAYE' : await verifier(v) };
+    }
+    if (ch === 'boutique' || ch === 'jeu' || ch === 'intouch') {
+      if (m === 'PUT') {
+        const d = await corps(req);
+        let avant; try { avant = await base.reglage(ch); } catch { avant = { ...DEPART[ch] }; }
+        await base.regler(ch, controler(ch, d, avant));
+        console.log(`[admin] ${ch} changé par ${u.uid} : ${Object.keys(d).join(', ')}`);
+      } else if (m !== 'GET') throw new Refus(405, 'Méthode refusée');
+      return ch === 'intouch' ? vueIntouch() : ch === 'boutique' ? vueBoutique() : base.reglage('jeu');
+    }
+    if (m === 'POST' && ch === 'intouch/essai') {
+      try { return { repond: (await intouch.statut(`${horloge()}000`, 0)) !== 'INJOIGNABLE' }; } catch (e) { throw new Refus(400, e.message); }
+    }
+    if (m === 'GET' && ch === 'infos') return { enAttente: (await base.enAttente()).length };
+    if (m === 'GET' && ch === 'sauvegarde') {
+      res.setHeader('Content-Disposition', `attachment; filename="lamb-${jourDe(horloge())}.json"`);
+      return base.copie();
+    }
+    if (m === 'GET' && ch === 'openapi') return openapi;
+    throw new Refus(404, 'Introuvable');
+  }
+
+  async function route(req, res, url) {
+    const ch = url.pathname, m = req.method;
+    let x;
+    if (ch.startsWith('/api/admin/')) return espaceAdmin(req, res, url, ch.slice(11), m);
+    if (m === 'GET' && ch === '/sante') { await base.vivante(); return { ok: true }; }
+    if (m === 'GET' && ch === '/api/reglages') return base.reglage('jeu');
+    if (m === 'GET' && ch === '/api/boutique') {
+      return { articles: articles(await base.reglage('boutique')).map(({ id, nom, texte, prix }) => ({ id, nom, texte, prix })), firebase: { apiKey: env.FIREBASE_WEB_API_KEY, authDomain: `${env.FIREBASE_PROJECT_ID}.firebaseapp.com`, projectId: env.FIREBASE_PROJECT_ID } };
+    }
+    if (m === 'POST' && ch === '/api/paiements') {
+      const u = await joueur(req), d = await corps(req);
+      const c = await base.reglage('boutique'), a = articles(c).find((k) => k.id === d.article);
+      if (!a) throw new Refus(400, 'Article inconnu');
+      const tel = telephone(d.telephone);
+      if (!tel) throw new Refus(400, 'Numéro Wave invalide (exemple : 77 123 45 67)');
+      const t = horloge(), l = (essais.get(u.uid) || []).filter((h) => t - h < 3600000);
+      if (l.length >= 8) throw new Refus(429, 'Trop d’essais. Réessaie dans une heure.');
+      essais.set(u.uid, [...l, t]);
+      const id = `${t}${randomInt(100, 1000)}`, jeton = randomBytes(16).toString('hex');
+      // écrite avant d'appeler InTouch : un paiement n'est jamais perdu
+      await base.creer({ id, uid: u.uid, email: u.email, article: a.id, gain: JSON.stringify(a.gain), montant: a.prix, net: net(a.prix, c.commission), cree: t, jeton });
+      vus.set(id, t);
+      try {
+        const r = await intouch.creer({ id, montant: a.prix, telephone: tel, email: u.email, retour: `${site}/?commande=${id}`, annulation: `${site}/?commande=${id}&annule=1`, callback: `${site}/api/callback/${id}/${jeton}` });
+        return { commande: id, lien: r.lien };
+      } catch (e) {
+        console.error(`[vente] ${id} non créée : ${e.name === 'Error' ? e.message : e.name}`);
+        if (e.name === 'Error') await base.echec(id);      // délai dépassé : InTouch l'a peut-être créée, elle reste surveillée
+        throw new Refus(502, 'Wave ne répond pas. Rien n’a été payé, réessaie.');
+      }
+    }
+    if ((x = /^\/api\/callback\/(\d{10,20})\/([0-9a-f]{32})$/.exec(ch)) && ['POST', 'GET', 'PUT'].includes(m)) {
+      // Le callback ne crédite rien lui-même : il dit seulement qu'il faut demander la vérité à InTouch.
+      const v = await base.vente(x[1]);
+      if (!v || v.jeton !== x[2]) throw new Refus(404, 'Inconnu');
+      console.log(`[callback] ${v.id}`);
+      if (v.statut !== 'PAYE') await verifier(v);
+      return { ok: true };
+    }
+    if (m === 'GET' && (x = /^\/api\/paiements\/(\d{10,20})$/.exec(ch))) {
+      const u = await joueur(req), v = await base.vente(x[1]);
+      if (!v || v.uid !== u.uid) throw new Refus(404, 'Commande inconnue');
+      if (v.statut !== 'ATTENTE') return { statut: v.statut };
+      const s = horloge() - (vus.get(v.id) || 0) > 4000 ? await verifier(v) : 'ATTENTE';
+      return { statut: s === 'INJOIGNABLE' ? 'ATTENTE' : s };
+    }
+    if (m === 'GET' && ch === '/api/moi') return base.joueur((await joueur(req)).uid);
+    if (m === 'POST' && ch === '/api/moi/utiliser') {
+      const u = await joueur(req), d = await corps(req);
+      if (!['magal', 'argent'].includes(d.quoi) || !/^[A-Za-z0-9-]{8,64}$/.test(d.cle || '')) throw new Refus(400, 'Demande invalide');
+      const r = await base.prendre(u.uid, d.quoi, d.cle, horloge());
+      return { pris: r.pris, ...r.joueur };
+    }
+    throw new Refus(404, 'Introuvable');
+  }
+
+  const serveurHttp = http.createServer(async (req, res) => {
+    for (const [k, v] of Object.entries({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': CSP })) res.setHeader(k, v);
+    try {
+      const url = new URL(req.url, 'http://x');
+      const page = req.method === 'GET' && Object.hasOwn(PAGES, url.pathname) && PAGES[url.pathname];
+      if (page) { let f = await readFile(page[0]); if (url.pathname === '/confidentialite') f = contact(f.toString()); res.setHeader('Content-Type', page[1]); res.setHeader('Cache-Control', 'no-cache'); res.end(f); return; }
+      const r = await route(req, res, url);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify(r));
+    } catch (e) {
+      if (!(e instanceof Refus)) console.error(`[erreur] ${req.method} ${String(req.url).split('?')[0].replace(/[0-9a-f]{32}/, '…')} : ${e.message}`);
+      res.statusCode = e instanceof Refus ? e.code : 500;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ erreur: e instanceof Refus ? e.message : 'Erreur du serveur' }));
+    }
+  });
+  return { http: serveurHttp, balayer };
+}

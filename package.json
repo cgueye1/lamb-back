@@ -1,0 +1,18 @@
+{
+  "name": "lamb-paiement",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "jose": "^5.10.0",
+    "mysql2": "^3.27.0",
+    "swagger-ui-dist": "^5.36.0"
+  }
+}

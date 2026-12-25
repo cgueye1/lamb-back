@@ -1,0 +1,50 @@
+import { $, appel, demarrer, entrer, fcfa, sortir } from '/commun.js';
+
+const dire = (t) => { $('message').textContent = t; $('message').hidden = !t; };
+let suivi = false;
+
+async function solde() {
+  const m = await appel('/api/moi'), l = [`${m.magal} Magal`];
+  if (m.argent) l.push(`${fcfa(m.argent)} du jeu à recevoir`);
+  if (m.sansPubJusqua > Date.now()) l.push('sans pub jusqu’au ' + new Date(m.sansPubJusqua).toLocaleDateString('fr-FR'));
+  $('solde').textContent = 'Tes achats : ' + l.join(' · ');
+}
+async function suivre(id, annule) {
+  if (suivi) return;
+  suivi = true;
+  dire('Vérification du paiement…');
+  for (let k = 0; k < 40; k++) {
+    let s = 'ATTENTE';
+    try { s = (await appel('/api/paiements/' + id)).statut; } catch (e) { if (k > 5) { dire(e.message); return; } }
+    if (s === 'PAYE') { dire('Paiement reçu. Merci ! Ouvre le jeu pour le recevoir.'); history.replaceState(null, '', '/'); await solde(); return; }
+    if (s === 'ECHEC' || (annule && k >= 1)) { dire('Paiement non abouti. Tu peux réessayer.'); history.replaceState(null, '', '/'); return; }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  dire('Le paiement n’est pas encore confirmé. S’il a été fait, il sera ajouté tout seul à ton compte.');
+}
+async function compte(u) {
+  $('entree').hidden = !!u; $('boutique').hidden = !u;
+  dire('');
+  if (!u) return;
+  $('compte').textContent = u.email || u.displayName || '';
+  const q = new URLSearchParams(location.search), id = q.get('commande');
+  try { await solde(); if (/^\d{10,20}$/.test(id || '')) await suivre(id, q.has('annule')); } catch (e) { dire(e.message); }
+}
+try {
+  const b = await demarrer(compte);
+  b.articles.forEach((a, i) => {
+    const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), n = document.createElement('b'), t = document.createElement('small'), p = document.createElement('b');
+    l.className = 'a'; r.type = 'radio'; r.name = 'article'; r.value = a.id; r.checked = i === 0;
+    n.textContent = a.nom; t.textContent = a.texte; p.textContent = fcfa(a.prix); p.className = 'p';
+    s.append(n, t); l.append(r, s, p); $('articles').append(l);
+  });
+} catch { dire('La boutique ne répond pas. Réessaie dans un moment.'); }
+
+$('connexion').onclick = async () => { dire(''); try { await entrer(); } catch { dire('Connexion non terminée. Réessaie.'); } };
+$('sortir').onclick = sortir;
+$('achat').onsubmit = async (e) => {
+  e.preventDefault(); dire(''); $('payer').disabled = true;
+  try { location.href = (await appel('/api/paiements', { article: new FormData(e.target).get('article'), telephone: $('tel').value })).lien; }
+  catch (x) { dire(x.message); $('payer').disabled = false; }
+};
+addEventListener('pageshow', () => { $('payer').disabled = false; });

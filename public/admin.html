@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lamb Ji : gestion</title>
+<style>
+:root{color-scheme:light dark;--fond:#f5f5f5;--carte:#fff;--encre:#191919;--gris:#666;--trait:#e4e4e4;--axe:#c2c2c2;--serie:#257de0;--bon:#006c10;--mal:#b3211f}
+@media(prefers-color-scheme:dark){:root{--fond:#101010;--carte:#191919;--encre:#efefef;--gris:#9c9c9c;--trait:#2c2c2c;--axe:#474747;--serie:#338ced;--bon:#53c556;--mal:#ff8583}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--fond);color:var(--encre);font:15px/1.45 system-ui,sans-serif}
+header{background:#161616;color:#ffc928;padding:14px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}h1{font-size:19px;margin:0;flex:1}header a,header button{color:#fff}
+main{max-width:1060px;margin:0 auto;padding:20px 16px 60px}h2{font-size:16px;margin:0 0 4px}section.c{background:var(--carte);border-radius:14px;padding:18px;margin:0 0 16px}
+nav{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}button{font:inherit;border:0;border-radius:20px;min-height:40px;padding:8px 16px;background:var(--trait);color:inherit;cursor:pointer}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--encre);color:var(--carte)}button.o{background:#ffc928;color:#161616;font-weight:700}button.t{background:none;text-decoration:underline;padding:8px}
+:focus-visible{outline:3px solid var(--serie);outline-offset:2px}.ligne{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+input{font:inherit;color:inherit;background:var(--carte);border:1px solid var(--axe);border-radius:9px;padding:8px 10px;min-height:40px;max-width:100%}input[type=checkbox]{min-height:0;width:20px;height:20px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}.kpi div{background:var(--carte);border-radius:14px;padding:14px 18px}.kpi span{color:var(--gris);display:block}.kpi b{font-size:25px;font-weight:650}
+.g,small{color:var(--gris)}svg{display:block;width:100%;overflow:visible}svg text{fill:var(--gris);font-size:12px;font-variant-numeric:tabular-nums}
+.defile{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--trait);white-space:nowrap}th{color:var(--gris);font-weight:500}.n{text-align:right}
+#bulle{position:fixed;pointer-events:none;background:var(--encre);color:var(--carte);border-radius:9px;padding:8px 11px;font-size:13px;z-index:9;white-space:pre-line}
+form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:14px}form.f label{display:block}form.f input:not([type=checkbox]){width:100%;margin-top:4px}form.f .case{display:flex;gap:10px;align-items:center}form.f .tout{grid-column:1/-1}
+#message{border-radius:10px;padding:10px 14px;background:var(--carte);border-left:4px solid var(--serie)}#message.mal{border-color:var(--mal)}
+</style></head>
+<body>
+<header><h1>Lamb Ji : gestion</h1><a href="/docs" id="lienDocs" hidden>API (Swagger)</a><button class="t" id="sortir" hidden>Se déconnecter</button></header>
+<main>
+<p id="message" role="status">Chargement…</p>
+<button class="o" id="connexion" hidden>Se connecter avec Google</button>
+<div id="espace" hidden>
+  <nav role="tablist" id="onglets"><button role="tab" data-o="ventes">Ventes</button><button role="tab" data-o="prix">Prix</button><button role="tab" data-o="jeu">Boutons du jeu</button><button role="tab" data-o="intouch">InTouch</button></nav>
+
+  <div data-p="ventes">
+    <div class="ligne" id="periodes"><button data-j="0">Aujourd’hui</button><button data-j="6">7 jours</button><button data-j="29">30 jours</button><button data-j="mois">Ce mois</button><button data-j="an">Cette année</button><label>Du <input type="date" id="du"></label><label>au <input type="date" id="au"></label></div>
+    <div class="kpi"><div><span>Chiffre d’affaires</span><b id="k1"></b></div><div><span>Net après InTouch</span><b id="k2"></b></div><div><span>Ventes payées</span><b id="k3"></b></div><div><span>Joueurs acheteurs</span><b id="k4"></b></div></div>
+    <p class="g">Ventes par Wave seulement. Les ventes iPhone sont dans App Store Connect.</p>
+    <section class="c"><h2 id="titreCourbe"></h2><p class="g" id="vide" hidden>Aucune vente sur cette période.</p><div id="courbe"></div></section>
+    <section class="c"><h2>Chiffre d’affaires par article (FCFA)</h2><div id="articles"></div></section>
+    <section class="c"><div class="ligne"><h2 style="flex:1">Paiements</h2><button id="csv">Télécharger pour Excel</button></div><div class="defile"><table><thead><tr><th>Date (Dakar)</th><th>Article</th><th>Compte</th><th class="n">Montant</th><th class="n">Net</th><th>État</th><th>Commande</th><th></th></tr></thead><tbody id="liste"></tbody></table></div><p class="g" id="reste"></p></section>
+  </div>
+
+  <div data-p="prix" hidden><section class="c"><h2>Prix</h2><p class="g">Prix payé = prix iPhone en FCFA ÷ (1 − commission), arrondi au-dessus. 0 = pas en vente.</p>
+    <form class="f" id="fPrix"><label class="case tout"><input type="checkbox" name="ouverte"> Boutique web ouverte</label>
+    <label>2 Magal, prix iPhone (€)<input type="number" step="0.01" min="0" max="200" name="euros_magal_2" required><small></small></label><label>Petit sac, prix iPhone (€)<input type="number" step="0.01" min="0" max="200" name="euros_sac_petit" required><small></small></label><label>Grand sac, prix iPhone (€)<input type="number" step="0.01" min="0" max="200" name="euros_sac_grand" required><small></small></label><label>Sans publicité 30 jours, prix iPhone (€)<input type="number" step="0.01" min="0" max="200" name="euros_sans_pub_30" required><small></small></label>
+    <label>Commission InTouch (%)<input type="number" step="0.01" min="0" max="30" name="commission" required></label><label>Arrondir aux (FCFA)<input type="number" step="1" min="1" max="100" name="arrondi" required></label><button class="o tout">Enregistrer les prix</button></form></section></div>
+
+  <div data-p="jeu" hidden><section class="c"><h2>Boutons du jeu</h2><p class="g"><b>Pas encore lus par le jeu</b> : ils agiront à partir de la prochaine version. Le jeu les relit à chaque lancement. Les abonnés restent toujours sans pub.</p>
+    <form class="f" id="fJeu"><label class="case"><input type="checkbox" name="boutique_active"> Boutique visible dans le jeu</label><label class="case"><input type="checkbox" name="magal_payant"> Magal payant</label><label class="case"><input type="checkbox" name="abonnement_actif"> Nouveaux abonnements sans pub</label><label class="case"><input type="checkbox" name="pubs_actives"> Pubs qui interrompent</label><label>Combats entre deux pubs<input type="number" step="1" min="1" max="20" name="pubs_combats" required></label><button class="o tout">Enregistrer</button></form></section></div>
+
+  <div data-p="intouch" hidden><section class="c"><h2>InTouch</h2><p class="g">Les clés sont chiffrées et ne sont jamais réaffichées. Une case vide laisse la clé actuelle.</p>
+    <form class="f" id="fIntouch" autocomplete="off"><label>Code agence<input name="agence"></label><label>Nom affiché<input name="partenaire"></label><label>login_agent<input type="password" autocomplete="new-password" name="login_agent"></label><label>password_agent<input type="password" autocomplete="new-password" name="password_agent"></label><label>secure_code<input type="password" autocomplete="new-password" name="secure_code"></label><label>Identifiant API (si demandé)<input type="password" autocomplete="new-password" name="api_username"></label><label>Mot de passe API (si demandé)<input type="password" autocomplete="new-password" name="api_password"></label><label>Service Wave<input name="service_wave"></label><label>Adresse de paiement<input name="url_paiement"></label><label>Adresse de vérification<input name="url_statut"></label><button class="o tout">Enregistrer les clés</button></form></section>
+    <section class="c"><h2>Vérifier et sauvegarder</h2><div class="ligne" style="margin:12px 0 0"><button id="essai">InTouch répond-il ?</button><button id="sauver">Télécharger une sauvegarde</button></div></section></div>
+</div>
+</main><div id="bulle" hidden></div><script type="module" src="/admin.js"></script></body></html>

@@ -1,0 +1,108 @@
+import { $, appel, demarrer, entrer, fcfa, sortir } from '/commun.js';
+
+const NOMS = { magal_2: '2 Magal', sac_petit: 'Petit sac', sac_grand: 'Grand sac', sans_pub_30: 'Sans publicité' };
+const ETATS = { PAYE: '✔ Payé', ATTENTE: '… En attente', ECHEC: '✕ Non abouti' };
+const nb = (n) => Number(n).toLocaleString('fr-FR'), iso = (d) => d.toISOString().slice(0, 10), JOUR = 86400000;
+const dire = (t, mal) => { $('message').textContent = t; $('message').hidden = !t; $('message').className = mal ? 'mal' : ''; };
+const el = (n, t, c) => { const e = document.createElement(n); if (t != null) e.textContent = t; if (c) e.className = c; return e; };
+const svg = (n, a, t) => { const e = document.createElementNS('http://www.w3.org/2000/svg', n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; return e; };
+let liste = [], dernier = null, demande = 0;
+
+function bulle(e, texte) {
+  const b = $('bulle'); b.hidden = !texte; if (!texte) return;
+  b.textContent = texte;
+  const r = e.clientX != null && e.type !== 'focus' ? { x: e.clientX, y: e.clientY } : (({ x, y, width }) => ({ x: x + width / 2, y }))(e.target.getBoundingClientRect());
+  b.style.left = Math.max(8, Math.min(innerWidth - b.offsetWidth - 8, r.x + 12)) + 'px'; b.style.top = Math.max(8, r.y - b.offsetHeight - 12) + 'px';
+}
+const survol = (n, t) => { n.setAttribute('tabindex', '0'); n.setAttribute('role', 'img'); n.setAttribute('aria-label', t.replace(/\n/g, ', ')); for (const k of ['pointermove', 'focus']) n.addEventListener(k, (e) => bulle(e, t)); for (const k of ['pointerleave', 'blur']) n.addEventListener(k, () => bulle()); };
+
+/** Un point par jour ; au-delà de 62 jours, par mois. Les jours sans vente sont montrés à zéro. */
+function suite(s) {
+  const long = (Date.parse(s.au) - Date.parse(s.du)) / JOUR > 62, m = new Map();
+  for (let t = Date.parse(s.du); t <= Date.parse(s.au); t += JOUR) { const k = iso(new Date(t)).slice(0, long ? 7 : 10); if (!m.has(k)) m.set(k, { k, total: 0, net: 0, nombre: 0 }); }
+  for (const j of s.jours) { const p = m.get(j.jour.slice(0, long ? 7 : 10)); if (p) { p.total += j.total; p.net += j.net; p.nombre += j.nombre; } }
+  const f = new Intl.DateTimeFormat('fr-FR', long ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return { long, points: [...m.values()].map((p) => ({ ...p, nom: f.format(new Date(p.k)) })) };
+}
+function colonnes(s) {
+  const { long, points } = suite(s), z = $('courbe'), L = Math.max(280, z.clientWidth), H = 230, g = 58, b = 26, h = 14;
+  $('titreCourbe').textContent = `Chiffre d’affaires par ${long ? 'mois' : 'jour'} (FCFA)`; $('vide').hidden = s.nombre > 0; z.replaceChildren(); if (!s.nombre) return;
+  const max = Math.max(...points.map((p) => p.total)), brut = max / 4, d = 10 ** Math.floor(Math.log10(brut)), pas = [1, 2, 5, 10].map((x) => x * d).find((x) => x >= brut), haut = Math.ceil(max / pas) * pas;
+  const y = (v) => h + (H - h - b) * (1 - v / haut), l = (L - g) / points.length, w = Math.min(24, Math.max(1, l - 2)), c = svg('svg', { viewBox: `0 0 ${L} ${H}`, height: H });
+  for (let v = 0; v <= haut; v += pas) c.append(svg('line', { x1: g, x2: L, y1: y(v), y2: y(v), stroke: v ? 'var(--trait)' : 'var(--axe)' }), svg('text', { x: g - 8, y: y(v) + 4, 'text-anchor': 'end' }, nb(v)));
+  const saut = Math.ceil(points.length / Math.max(1, Math.floor((L - g) / 62)));
+  points.forEach((p, i) => {
+    const x = g + l * i + (l - w) / 2, r = Math.min(4, w / 2, H - b - y(p.total));
+    if (p.total) c.append(svg('path', { d: `M${x},${y(0)}V${y(p.total) + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y(0)}z`, fill: 'var(--serie)' }));
+    if (i % saut === 0) c.append(svg('text', { x: g + l * (i + 0.5), y: H - 6, 'text-anchor': 'middle' }, p.nom));
+    const zone = svg('rect', { x: g + l * i, y: h, width: l, height: H - h - b, fill: 'transparent' }); survol(zone, `${p.nom}\n${fcfa(p.total)}\nNet : ${fcfa(p.net)}\nVentes : ${nb(p.nombre)}`); c.append(zone);
+  });
+  z.append(c);
+}
+function barres(s) {
+  const z = $('articles'); z.replaceChildren(); if (!s.articles.length) { z.append(el('p', 'Aucune vente sur cette période.', 'g')); return; }
+  const L = Math.max(280, z.clientWidth), g = 118, d = 92, max = s.articles[0].total, c = svg('svg', { viewBox: `0 0 ${L} ${s.articles.length * 38}`, height: s.articles.length * 38 });
+  s.articles.forEach((a, i) => {
+    const w = Math.max(5, (L - g - d) * a.total / max), y = i * 38 + 9, nom = NOMS[a.article] || a.article;
+    c.append(svg('text', { x: 0, y: y + 14 }, nom), svg('path', { d: `M${g},${y}h${w - 4}q4,0 4,4v12q0,4 -4,4h${4 - w}z`, fill: 'var(--serie)' }), svg('text', { x: g + w + 8, y: y + 14 }, nb(a.total)));
+    const zone = svg('rect', { x: 0, y: i * 38, width: L, height: 38, fill: 'transparent' }); survol(zone, `${nom}\n${fcfa(a.total)}\nNet : ${fcfa(a.net)}\nVentes : ${nb(a.nombre)}`); c.append(zone);
+  });
+  z.append(c);
+}
+const quand = (t) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(t);
+function tableau() {
+  $('liste').replaceChildren(...liste.slice(0, 200).map((v) => {
+    const r = el('tr'); r.append(el('td', quand(v.paye || v.cree)), el('td', NOMS[v.article] || v.article), el('td', v.email), el('td', nb(v.montant), 'n'), el('td', v.statut === 'PAYE' ? nb(v.net) : '', 'n'), el('td', ETATS[v.statut] || v.statut), el('td', v.id));
+    const d = el('td'); if (v.statut !== 'PAYE') { const b = el('button', 'Revérifier'); b.onclick = () => faire(b, async () => { const x = await appel(`/api/admin/ventes/${v.id}/verifier`, null, 'POST'); await ventes(); dire(x.statut === 'INJOIGNABLE' ? 'InTouch ne répond pas à ce serveur.' : `Commande ${v.id} : ${ETATS[x.statut]}`); }); d.append(b); }
+    r.append(d); return r;
+  }));
+  $('reste').textContent = !liste.length ? 'Aucun paiement sur cette période.' : liste.length > 200 ? `200 lignes affichées sur ${nb(liste.length)}. Le fichier Excel les contient toutes.` : '';
+}
+async function ventes() {
+  const q = `?du=${$('du').value}&au=${$('au').value}`, moi = ++demande;
+  const [s, l] = await Promise.all([appel('/api/admin/stats' + q), appel('/api/admin/ventes' + q)]);
+  if (moi !== demande) return;
+  dernier = s; liste = l.ventes;
+  $('k1').textContent = fcfa(s.total); $('k2').textContent = fcfa(s.net); $('k3').textContent = nb(s.nombre); $('k4').textContent = nb(s.joueurs);
+  colonnes(s); barres(s); tableau();
+}
+async function faire(b, f) { b.disabled = true; dire(''); try { await f(); } catch (e) { dire(e.message, true); } b.disabled = false; }
+function periode(j) {
+  const a = new Date(), d = j === 'mois' ? new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1)) : j === 'an' ? new Date(Date.UTC(a.getUTCFullYear(), 0, 1)) : new Date(a - j * JOUR);
+  $('du').value = iso(d); $('au').value = iso(a);
+  for (const b of $('periodes').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.j === String(j));
+}
+const lire = (f) => Object.fromEntries([...f.elements].filter((e) => e.name).map((e) => [e.name, e.type === 'checkbox' ? e.checked : e.type === 'number' ? Number(e.value) : e.value]));
+function remplir(f, v) {
+  for (const e of f.elements) if (e.name) { if (e.type === 'checkbox') e.checked = v[e.name]; else e.value = v[e.name]; if (v.remplis && e.type === 'password') e.placeholder = v.remplis.includes(e.name) ? '•••••• (enregistré)' : 'à remplir'; }
+  if (v.articles) for (const k in NOMS) { const a = v.articles.find((x) => x.id === k); f.elements['euros_' + k].parentNode.querySelector('small').textContent = a ? `Le joueur paie ${fcfa(a.prix)}, il te reste ${fcfa(a.net)}` : 'Pas en vente'; }
+}
+const FORMES = { prix: ['fPrix', 'boutique'], jeu: ['fJeu', 'jeu'], intouch: ['fIntouch', 'intouch'] };
+for (const [id, c] of Object.values(FORMES)) $(id).onsubmit = (e) => { e.preventDefault(); faire(e.submitter, async () => { remplir($(id), await appel('/api/admin/' + c, lire($(id)), 'PUT')); dire('Enregistré.'); }); };
+async function onglet(o) {
+  for (const b of $('onglets').children) b.setAttribute('aria-selected', b.dataset.o === o);
+  for (const p of document.querySelectorAll('[data-p]')) p.hidden = p.dataset.p !== o;
+  dire('');
+  try { if (o === 'ventes') await ventes(); else remplir($(FORMES[o][0]), await appel('/api/admin/' + FORMES[o][1])); } catch (e) { dire(e.message, true); }
+}
+function donner(nom, texte, type) { const a = el('a'); a.href = URL.createObjectURL(new Blob([texte], { type })); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+const cellule = (x) => { let t = String(x ?? ''); if (/^[=+\-@\t]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+
+$('onglets').onclick = (e) => { if (e.target.dataset.o) onglet(e.target.dataset.o); };
+$('periodes').onclick = (e) => { const j = e.target.dataset.j; if (j) { periode(/^\d+$/.test(j) ? Number(j) : j); ventes().catch((x) => dire(x.message, true)); } };
+for (const i of ['du', 'au']) $(i).onchange = () => { for (const b of $('periodes').querySelectorAll('button')) b.setAttribute('aria-pressed', false); if ($('du').value && $('au').value) { dire(''); ventes().catch((x) => dire(x.message, true)); } };
+$('csv').onclick = () => donner(`ventes-${$('du').value}-${$('au').value}.csv`, '\ufeff' + [['Date', 'Article', 'Compte', 'Montant FCFA', 'Net FCFA', 'Etat', 'Commande'], ...liste.map((v) => [quand(v.paye || v.cree), NOMS[v.article] || v.article, v.email, v.montant, v.statut === 'PAYE' ? v.net : 0, v.statut, 'n° ' + v.id])].map((l) => l.map(cellule).join(';')).join('\r\n'), 'text/csv');
+$('essai').onclick = (e) => faire(e.target, async () => { const r = await appel('/api/admin/intouch/essai', null, 'POST'); dire(r.repond ? 'InTouch répond à ce serveur.' : 'InTouch ne répond pas : fais autoriser l’adresse IP du serveur, ou vérifie secure_code.', !r.repond); });
+$('sauver').onclick = (e) => faire(e.target, async () => { donner(`lamb-${iso(new Date())}.json`, JSON.stringify(await appel('/api/admin/sauvegarde')), 'application/json'); dire('Sauvegarde téléchargée. Garde-la dans un endroit privé.'); });
+$('connexion').onclick = async () => { try { if ($('connexion').dataset.changer) await sortir(); await entrer(); } catch { dire('Connexion non terminée. Réessaie.', true); } };
+$('sortir').onclick = sortir;
+let attente; addEventListener('resize', () => { clearTimeout(attente); attente = setTimeout(() => { if (dernier && !document.querySelector('[data-p=ventes]').hidden) { colonnes(dernier); barres(dernier); } }, 150); });
+
+try {
+  await demarrer(async (u) => {
+    $('connexion').hidden = !!u; $('sortir').hidden = $('lienDocs').hidden = $('espace').hidden = true; delete $('connexion').dataset.changer; $('connexion').textContent = 'Se connecter avec Google';
+    if (!u) { dire('Réservé à l’administrateur.'); return; }
+    try { await appel('/api/admin/infos'); } catch (e) { dire(e.message, true); $('connexion').hidden = false; $('connexion').dataset.changer = '1'; $('connexion').textContent = 'Changer de compte'; return; }
+    $('sortir').hidden = $('lienDocs').hidden = $('espace').hidden = false; periode(29); await onglet('ventes');
+  });
+} catch { dire('Le serveur ne répond pas.', true); }

@@ -1,0 +1,125 @@
+// Demande un MySQL d'essai VIDE : ESSAI_DB_PORT=... ESSAI_DB_USER=root npm test   (jamais la vraie base : les tables sont vidées)
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { SignJWT, generateKeyPair } from 'jose';
+import { DEPART, ouvrir } from '../src/base.js';
+import { articles, net, prixClient } from '../src/articles.js';
+import { connexion } from '../src/connexion.js';
+import { digest, intouch } from '../src/intouch.js';
+import { serveur, telephone } from '../src/serveur.js';
+
+const acces = { host: '127.0.0.1', port: Number(process.env.ESSAI_DB_PORT), user: process.env.ESSAI_DB_USER, password: process.env.ESSAI_DB_PASSWORD || '', database: 'lamb' };
+let base; before(async () => { base = await ouvrir(acces, 'x'.repeat(32)); }); after(() => base.fermer());
+const ecouter = (s) => new Promise((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${s.address().port}`)));
+
+/** Un faux InTouch, au format vu dans le code de BTP Cloud. */
+async function monde() {
+  for (const t of ['ventes', 'joueurs', 'prises', 'reglages']) await base.q(`DELETE FROM ${t}`);
+  const it = { recu: [], etat: {}, refuse: false, defi: false };
+  const faux = http.createServer(async (q, r) => {
+    let t = ''; for await (const m of q) t += m;
+    const b = JSON.parse(t || '{}'); it.recu.push({ m: q.method, url: q.url, auth: q.headers.authorization, b });
+    const rep = (c, o, h = {}) => { r.writeHead(c, { 'Content-Type': 'application/json', ...h }); r.end(JSON.stringify(o)); };
+    if (q.url.endsWith('/check_status')) return rep(...(it.etat[b.partner_transaction_id] ?? [201, { status: 'PENDING' }]));
+    if (it.defi && !q.headers.authorization) return rep(401, {}, { 'WWW-Authenticate': 'Digest realm="gu", nonce="abc", qop="auth"' });
+    if (it.refuse) return rep(300, { status: 300, detailMessage: 'Request invalid' });
+    rep(200, { status: 'INITIATED', idFromGU: 'GU1', payment_url: 'https://pay.wave.com/c/x' });
+  });
+  const u = await ecouter(faux); let t = Date.UTC(2026, 11, 25, 10);
+  const regler = async (x) => base.regler('intouch', { ...await base.reglage('intouch'), ...x });
+  await regler({ agence: 'AG', login_agent: 'l+1', password_agent: 'p&2', secure_code: 'SECRET-S', url_paiement: u + '/v1', url_statut: u + '/sec' });
+  const qui = async (j) => { if (!j.startsWith('ok-')) throw new Error(); return { uid: j.slice(3), email: j.slice(3) + '@y.z', verifie: j !== 'ok-fauxchef' }; };
+  const s = serveur({ base, intouch: intouch(() => base.reglage('intouch')), qui, env: { SITE_URL: 'https://site', ADMIN_EMAILS: 'Chef@y.z, fauxchef@y.z' }, horloge: () => t });
+  const moi = await ecouter(s.http);
+  const api = async (c, { j, b, m } = {}) => { const r = await fetch(moi + c, { method: m || (b ? 'POST' : 'GET'), headers: j ? { Authorization: 'Bearer ok-' + j } : {}, body: b && (typeof b === 'string' ? b : JSON.stringify(b)) }); return { c: r.status, ...(await r.json()) }; };
+  return { it, s, api, moi, regler, avance: (ms) => { t += ms; }, fin: () => { faux.close(); s.http.close(); faux.closeAllConnections(); s.http.closeAllConnections(); } };
+}
+const rappel = (w) => new URL(w.it.recu.findLast((x) => x.m === 'PUT').b.callback).pathname;
+const payer = (w, j, article) => w.api('/api/paiements', { j, b: { article, telephone: '77 123 45 67' } });
+const essai = (nom, f) => test(nom, async () => { const w = await monde(); try { await f(w); } finally { w.fin(); } });
+
+test('prix : la commission retirée, il reste au moins le prix de l’iPhone', () => {
+  assert.equal(prixClient(0.99, 2), 665); assert.equal(prixClient(3.99, 2), 2675); assert.equal(prixClient(0, 2), 0); assert.equal(net(665, 2), 652);
+  for (let e = 0.29; e < 60; e += 0.1) for (const c of [0, 1, 2, 2.5, 3]) { const p = prixClient(e, c); assert.ok(p * (1 - c / 100) >= e * 655.957 - 1e-6 && p % 5 === 0); }
+  assert.deepEqual(articles(DEPART.boutique).map((a) => a.id), ['magal_2', 'sac_petit', 'sac_grand']); assert.equal(articles({ ...DEPART.boutique, ouverte: false }).length, 0);
+});
+test('téléphone', () => { for (const t of ['771234567', '+221 77 123 45 67', '00221771234567', '77.123.45.67']) assert.equal(telephone(t), '771234567'); for (const t of ['', '331234567', '77123456', null]) assert.equal(telephone(t), null); });
+test('digest : exemple de la norme RFC 2617', () => assert.match(digest('Digest realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41"', 'GET', '/dir/index.html', 'Mufasa', 'Circle Of Life', '0a4f113b'), /response="6629fae49393a05397450978507c4ef1"/));
+test('connexion Google : faux jetons refusés', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('RS256'), autre = await generateKeyPair('RS256');
+  const qui = connexion('p1', async () => publicKey);
+  const jeton = (x = {}, { cle = privateKey, aud = 'p1', fin = '1h', par = 'google.com' } = {}) => new SignJWT({ email: 'a@b.c', email_verified: true, firebase: { sign_in_provider: par }, ...x }).setProtectedHeader({ alg: 'RS256' }).setSubject('u1').setIssuer('https://securetoken.google.com/' + aud).setAudience(aud).setIssuedAt().setExpirationTime(fin).sign(cle);
+  assert.deepEqual(await qui(await jeton()), { uid: 'u1', email: 'a@b.c', verifie: true });
+  assert.equal((await qui(await jeton({ email_verified: false }))).verifie, false); assert.equal((await qui(await jeton({}, { par: 'password' }))).verifie, false);
+  for (const o of [{ cle: autre.privateKey }, { aud: 'p2' }, { fin: Math.floor(Date.now() / 1000) - 60 }, { par: 'anonymous' }]) await assert.rejects(qui(await jeton({}, o)));
+});
+essai('achat complet, callbacks en même temps, statistiques', async (w) => {
+  const p = await payer(w, 'awa', 'magal_2');
+  assert.equal(p.lien, 'https://pay.wave.com/c/x');
+  const q = w.it.recu[0]; assert.equal(q.b.amount, 665); assert.equal(q.b.serviceCode, 'SNPAIEMENTWAVE'); assert.ok(q.url.includes('loginAgent=l%2B1&passwordAgent=p%262'));
+  await w.api(rappel(w), { b: { status: 'SUCCESSFUL' } }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 0);      // InTouch n'a pas confirmé
+  w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL' }];
+  await Promise.all([1, 2, 3, 4].map(() => w.api(rappel(w), { b: {} })));
+  assert.deepEqual((await Promise.all([1, 2, 3, 4, 5].map(() => base.crediter(p.commande, 1)))).filter(Boolean), []);
+  assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 2); assert.equal((await w.api('/api/moi', { j: 'AWA' })).magal, 0);
+  assert.equal((await w.api('/api/paiements/' + p.commande, { j: 'awa' })).statut, 'PAYE'); assert.equal((await w.api('/api/paiements/' + p.commande, { j: 'autre' })).c, 404);
+  const v = await w.api('/api/admin/stats?du=2026-12-25&au=2026-12-25', { j: 'chef' });
+  assert.deepEqual([v.total, v.net, v.nombre, v.joueurs, v.jours[0].jour, v.articles[0].article], [665, 652, 1, 1, '2026-12-25', 'magal_2']);
+  assert.equal((await w.api('/api/admin/stats?du=2026-12-26&au=2026-12-27', { j: 'chef' })).total, 0);
+});
+essai('dix crédits exactement en même temps : un seul compte, et plusieurs achats du même joueur s’ajoutent', async (w) => {
+  const l = []; for (let k = 0; k < 4; k++) { l.push((await payer(w, 'awa', 'magal_2')).commande); w.avance(1000); }
+  const r = await Promise.all(l.flatMap((id) => [1, 2, 3].map(() => base.crediter(id, 5)))); assert.equal(r.filter(Boolean).length, 4);
+  assert.equal((await base.joueur('awa')).magal, 8);
+});
+essai('faux callback, article inventé, demandes mal faites', async (w) => {
+  const p = await payer(w, 'awa', 'sac_grand');
+  assert.equal((await w.api(`/api/callback/${p.commande}/${'0'.repeat(32)}`, { b: { status: 'SUCCESSFUL' } })).c, 404);
+  assert.equal((await payer(w, 'awa', 'sans_pub_30')).c, 400); assert.equal((await w.api('/api/moi')).c, 401);
+  for (const [b, c] of [['{x', 400], ['[]', 400], ['null', 400], ['x'.repeat(20000), 413]]) assert.equal((await w.api('/api/paiements', { j: 'awa', b })).c, c);
+  assert.equal((await w.api('/api/inconnu')).c, 404); assert.equal((await fetch(w.moi + '/../src/index.js')).status, 404);
+});
+essai('callback perdu : le serveur retrouve le paiement seul ; un montant trop bas ne crédite pas', async (w) => {
+  const p = await payer(w, 'awa', 'sac_petit');
+  w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 100 }]; w.avance(30000); await w.s.balayer(); assert.equal((await base.joueur('awa')).argent, 0);
+  w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 665 }]; w.avance(30000); await w.s.balayer(); assert.equal((await base.joueur('awa')).argent, 50000);
+  assert.equal((await base.enAttente()).length, 0);
+});
+essai('échec : attend 5 minutes ; un paiement arrivé après reste crédité', async (w) => {
+  const p = await payer(w, 'awa', 'magal_2'), r = rappel(w);
+  w.it.etat[p.commande] = [400, { status: 'FAILED' }]; w.avance(30000); await w.s.balayer(); assert.equal((await base.vente(p.commande)).statut, 'ATTENTE');
+  w.avance(6 * 60000); await w.s.balayer(); assert.equal((await base.vente(p.commande)).statut, 'ECHEC');
+  w.it.etat[p.commande] = [200, {}]; await w.api(r, { b: {} }); assert.equal((await base.joueur('awa')).magal, 2);
+});
+essai('InTouch refuse ; Digest ; trop d’essais', async (w) => {
+  w.it.refuse = true; assert.equal((await payer(w, 'awa', 'magal_2')).c, 502); assert.equal((await base.enAttente()).length, 0);
+  w.it.refuse = false; w.it.defi = true; await w.regler({ api_username: 'u', api_password: 'p' });
+  assert.equal((await payer(w, 'awa', 'magal_2')).c, 200); assert.match(w.it.recu.at(-1).auth, /^Digest username="u"/);
+  for (let k = 0; k < 6; k++) await payer(w, 'awa', 'magal_2');
+  assert.equal((await payer(w, 'awa', 'magal_2')).c, 429); assert.equal((await payer(w, 'autre', 'magal_2')).c, 200);
+});
+essai('admin : fermé aux autres, secrets jamais rendus, prix et boutons changés tout de suite', async (w) => {
+  for (const c of ['stats?du=2026-01-01&au=2026-12-31', 'ventes?du=2026-01-01&au=2026-12-31', 'boutique', 'jeu', 'intouch', 'infos', 'sauvegarde', 'openapi']) { assert.equal((await w.api('/api/admin/' + c)).c, 401); for (const j of ['awa', 'fauxchef']) assert.equal((await w.api('/api/admin/' + c, { j })).c, 403, c); assert.equal((await w.api('/api/admin/' + c, { j: 'chef' })).c, 200, c); }
+  assert.equal((await w.api('/api/admin/boutique', { j: 'awa', m: 'PUT', b: { commission: 0 } })).c, 403);
+  const put = (c, b) => w.api('/api/admin/' + c, { j: 'chef', m: 'PUT', b });
+  assert.equal((await put('boutique', { commission: 3, euros_sans_pub_30: 2.99 })).articles.length, 4); assert.equal((await w.api('/api/boutique')).articles[0].prix, 670);
+  for (const b of [{ commission: 90 }, { commission: '2' }, { euros_magal_2: -1 }, { arrondi: 0 }, { inconnu: 1 }, { arrondi: 2.5 }]) assert.equal((await put('boutique', b)).c, 400);
+  await put('jeu', { pubs_actives: false }); assert.equal((await w.api('/api/reglages')).pubs_actives, false);
+  const i = await put('intouch', { login_agent: 'nouveau', secure_code: '' }); assert.ok(!JSON.stringify(i).includes('SECRET-S') && !JSON.stringify(i).includes('nouveau')); assert.ok(i.remplis.includes('secure_code'));
+  const c = await base.reglage('intouch'); assert.deepEqual([c.login_agent, c.secure_code], ['nouveau', 'SECRET-S']);
+  assert.equal((await put('intouch', { url_statut: 'https://pirate.example/gutouch.net/' })).c, 400);
+  assert.ok(!JSON.stringify(await w.api('/api/admin/sauvegarde', { j: 'chef' })).includes('SECRET-S'));
+  assert.equal((await w.api('/api/admin/intouch/essai', { j: 'chef', m: 'POST' })).repond, true);
+  const autre = await ouvrir(acces, 'y'.repeat(32)); await assert.rejects(autre.reglage('intouch'), /CLE_SECRETE/); await autre.fermer();
+});
+essai('le jeu prend ses achats une seule fois, même en double ; le mois sans pub s’ajoute', async (w) => {
+  await base.q("INSERT INTO joueurs VALUES ('awa', 2, 50000, 0)");
+  const u = (quoi, cle) => w.api('/api/moi/utiliser', { j: 'awa', b: { quoi, cle } });
+  assert.deepEqual((await Promise.all([1, 2, 3].map(() => u('argent', 'cle-00001')))).map((x) => x.pris), [50000, 50000, 50000]); assert.equal((await u('argent', 'cle-00002')).pris, 0);
+  assert.equal((await u('magal', 'cle-00003')).pris, 1); assert.equal((await u('magal', 'cle-00003')).magal, 1); await u('magal', 'cle-00004'); assert.equal((await u('magal', 'cle-00005')).pris, 0);
+  assert.equal((await u('pub', 'cle-00006')).c, 400);
+  const t = Date.UTC(2026, 0, 1);
+  for (const id of ['1', '2']) { await base.creer({ id, uid: 'x', email: '', article: 'sans_pub_30', gain: '{"jours":30}', montant: 1, net: 1, cree: t, jeton: '' }); await base.crediter(id, t); }
+  assert.equal((await base.joueur('x')).sansPubJusqua, t + 60 * 86400000);
+});
