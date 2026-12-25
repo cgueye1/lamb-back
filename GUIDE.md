@@ -42,7 +42,7 @@ Ce guide est pour l'utilisation de tous les jours. L'installation est dans `LISE
 | ✕ Non abouti | le paiement n'a pas été fait |
 
 **Un joueur dit « j'ai payé mais je n'ai rien reçu » :**
-1. Cherche son adresse Google dans la liste des paiements.
+1. Cherche son **numéro Wave** ou son adresse dans la liste des paiements (les paiements d'avant le 25-12-2026 n'ont pas de numéro).
 2. Pas « Payé » : clique sur **Revérifier**. Le serveur redemande à InTouch et ajoute l'achat s'il est confirmé. Tu peux cliquer plusieurs fois : un achat n'est jamais ajouté deux fois.
 3. « Payé » : l'achat est bien sur son compte. Le joueur doit ouvrir le jeu avec internet et **le même compte Google**.
 4. InTouch ne confirme pas : compare avec le numéro de commande dans ton espace InTouch.
@@ -67,13 +67,13 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 | Bouton | Effet |
 |---|---|
 | **Tout gratuit** | Magal gratuits et aucune pub, pour tous les joueurs. Le Thioumikay part sans pub. Les sacs d'argent restent payants |
-| Boutique visible dans le jeu | montre ou cache la boutique (iPhone). Cachée : le Magal devient gratuit |
+| Boutique visible dans le jeu | montre ou cache la boutique (iPhone). Le Magal reste payant : cachée, plus personne ne peut en acheter |
 | Magal payant | décoché : le Magal devient gratuit |
 | Nouveaux abonnements sans pub | autorise ou arrête les nouveaux abonnements |
 | Pubs qui interrompent | décoché : plus de pubs entre les combats ni de bannière. La pub du Thioumikay reste |
 | Combats entre deux pubs | 2 = une pub tous les 2 combats |
 
-**Sur Android**, le Magal est payant seulement si **Magal payant** est coché **et** si la **Boutique web** est ouverte avec les 2 Magal en vente.
+**Le Magal est payant dès la première fois**, sur iPhone et sur Android. Sur Android, garde donc la **Boutique web** ouverte quand l'Android 76 est publié : sinon personne ne peut acheter de Magal.
 
 Les abonnés restent toujours sans pub.
 
@@ -92,15 +92,30 @@ Les abonnés restent toujours sans pub.
 
 Ça marche même si la boutique web est fermée. Les autres joueurs ne sont pas concernés. Ces achats sont notés **✔ Test**, à 0 FCFA, et ne comptent pas dans le chiffre d'affaires. Décoche la case quand tu as fini.
 
+### Comptes de test : vrai Wave à 1 FCFA
+
+Onglet **InTouch** > **Comptes de test à petit prix** : écris une adresse Gmail, puis **Ajouter**. **Supprimer** remet le prix normal, tout de suite. Ce compte paie avec le vrai Wave, mais chaque article coûte le prix de test (1 FCFA, modifiable jusqu'à 500 si Wave refuse 1 FCFA). Ces paiements sont de vrais paiements : ils comptent dans les ventes. Pour ton compte administrateur, **Mode test** doit être décoché, sinon rien n'est payé.
+
 ## Comment marche un achat Wave
 
 1. Le joueur ouvre la boutique, se connecte avec **le même compte Google que dans le jeu**, choisit un article et donne son numéro Wave.
 2. Il paie dans Wave.
 3. InTouch prévient le serveur. Le serveur **redemande toujours la confirmation à InTouch** avant d'ajouter l'achat.
 4. Si le message d'InTouch se perd, le serveur vérifie tout seul pendant 2 jours.
-5. Le jeu Android récupère l'achat à son ouverture, ou au retour dans le jeu (Android 76 et plus).
+5. Sur un téléphone Android, la page ramène le joueur dans le jeu (Android 76 et plus), ou montre le bouton **Retourner dans le jeu**.
+6. Le jeu Android récupère l'achat à son ouverture, ou au retour dans le jeu (Android 76 et plus).
 
 Dans l'application Android, ne mets ni bouton ni lien vers cette boutique : Google Play peut le refuser.
+
+## Joueurs iPhone
+
+Dans l'application, l'iPhone paie toujours avec **Apple** (règle d'Apple). Un joueur peut aussi venir **de lui-même** sur le site, se connecter avec **Apple** et payer avec Wave : l'iPhone reçoit l'achat à l'ouverture du jeu (iOS 1.53 et plus). Ne parle jamais du site dans l'application ni sur sa page App Store.
+
+Pour ouvrir le bouton **Se connecter avec Apple** du site, une seule fois :
+1. Apple Developer > Identifiers > **+** > **Services IDs**. Description : `Lamb Ji`. Identifiant : `com.wakana.lambji.web`.
+2. Ouvre-le, coche **Sign in with Apple** > **Configure**. Primary App ID : `com.wakana.lambji`. Domaine : `games-b02fa.firebaseapp.com`. Return URL : `https://games-b02fa.firebaseapp.com/__/auth/handler`.
+3. Apple Developer > Keys > **+** > coche **Sign in with Apple**, choisis `com.wakana.lambji`, télécharge le fichier `.p8` et garde-le en lieu sûr.
+4. Firebase > Authentication > Méthode de connexion > **Apple** : ID de service `com.wakana.lambji.web`, ton Team ID, l'ID de la clé et le contenu du `.p8`. **Enregistre.**
 
 ## Mettre à jour le serveur
 

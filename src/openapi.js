@@ -27,6 +27,7 @@ export const openapi = {
     '/api/admin/boutique': { get: op('Admin', 'Prix et commission'), put: op('Admin', 'Changer les prix et la commission', { requestBody: j(boutique) }) },
     '/api/admin/jeu': { get: op('Admin', 'Boutons à distance'), put: op('Admin', 'Changer les boutons à distance', { requestBody: j(jeu) }) },
     '/api/admin/intouch': { get: op('Admin', 'Réglages InTouch (les secrets ne sont jamais rendus)'), put: op('Admin', 'Changer les réglages InTouch (secret vide = inchangé)', { requestBody: j(intouch) }) },
+    '/api/admin/testeurs': { get: op('Admin', 'Comptes de test à petit prix'), post: op('Admin', 'Ajouter { email }'), delete: op('Admin', 'Supprimer { email }'), put: op('Admin', 'Changer { prix }') },
     '/api/admin/intouch/essai': { post: op('Admin', 'InTouch répond-il à ce serveur ? (aucun paiement)') },
     '/api/admin/sauvegarde': { get: op('Admin', 'Télécharger une copie de la base') },
   },

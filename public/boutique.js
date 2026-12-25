@@ -1,4 +1,4 @@
-import { $, appel, demarrer, entrer, fcfa, sortir } from '/commun.js';
+import { $, appel, demarrer, entrer, entrerApple, fcfa, sortir } from '/commun.js';
 
 const dire = (t) => { $('message').textContent = t; $('message').hidden = !t; };
 let suivi = false;
@@ -19,7 +19,12 @@ async function regarder(id, annule) {
   for (let k = 0; k < 40; k++) {
     let s = 'ATTENTE';
     try { s = (await appel('/api/paiements/' + id)).statut; } catch (e) { if (k > 5) { dire(e.message); return; } }
-    if (s === 'PAYE') { dire('Paiement reçu. Merci ! Ouvre le jeu pour le recevoir.'); history.replaceState(null, '', '/'); await solde(); return; }
+    if (s === 'PAYE') { history.replaceState(null, '', '/'); dire('Paiement reçu. Merci ! Ouvre le jeu pour le recevoir.');
+      // téléphone : retour dans le jeu ; si le navigateur le refuse sans un geste du joueur, le bouton reste là
+      const iphone = /iPhone|iPad/i.test(navigator.userAgent);
+      if (iphone) document.querySelector('.jeu').href = 'lambji://achat';
+      if (iphone || /Android/i.test(navigator.userAgent)) { $('retour').hidden = false; await solde().catch(() => {}); setTimeout(() => { location.href = document.querySelector('.jeu').href; }, 1500); return; }
+      await solde(); return; }
     if (s === 'ECHEC' || (annule && k >= 1)) { dire('Paiement non abouti. Tu peux réessayer.'); history.replaceState(null, '', '/'); return; }
     await new Promise((r) => setTimeout(r, 5000));
   }
@@ -29,12 +34,12 @@ async function compte(u) {
   $('entree').hidden = !!u; $('boutique').hidden = !u;
   dire('');
   if (!u) return;
-  $('compte').textContent = u.email || u.displayName || '';
+  $('compte').textContent = u.email || u.displayName || 'Compte Apple';
   const q = new URLSearchParams(location.search), id = q.get('commande');
   try { montrer(await appel('/api/boutique')); await solde(); if (/^\d{10,20}$/.test(id || '')) await suivre(id, q.has('annule')); } catch (e) { dire(e.message); }
 }
 function montrer(b) {
-  $('essai').hidden = !b.essai; $('articles').replaceChildren();
+  $('essai').hidden = !b.essai && !b.petit; $('essaiTexte').textContent = b.essai ? 'Mode test : rien n’est payé.' : 'Compte de test : vrai paiement Wave, au prix de test.'; $('articles').replaceChildren();
   b.articles.forEach((a, i) => {
     const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'), n = document.createElement('b'), t = document.createElement('small'), p = document.createElement('b');
     l.className = 'a'; r.type = 'radio'; r.name = 'article'; r.value = a.id; r.checked = i === 0;
@@ -44,10 +49,18 @@ function montrer(b) {
 }
 try { const b = await demarrer(compte); if (!$('articles').children.length) montrer(b); } catch { dire('La boutique ne répond pas. Réessaie dans un moment.'); }
 
-$('connexion').onclick = async () => { dire(''); try { await entrer(); } catch { dire('Connexion non terminée. Réessaie.'); } };
+const connecter = (f) => async () => {
+  dire('');
+  try { await f(); } catch (e) {
+    dire(e.code === 'auth/account-exists-with-different-credential' ? 'Cette adresse est déjà utilisée avec l’autre bouton. Prends le même que dans le jeu.'
+      : e.code === 'auth/operation-not-allowed' ? 'La connexion Apple n’est pas encore ouverte.' : 'Connexion non terminée. Réessaie.');
+  }
+};
+$('connexion').onclick = connecter(entrer);
+$('apple').onclick = connecter(entrerApple);
 $('sortir').onclick = sortir;
 $('achat').onsubmit = async (e) => {
-  e.preventDefault(); dire(''); $('payer').disabled = true;
+  e.preventDefault(); dire(''); $('retour').hidden = true; $('payer').disabled = true;
   try {
     const r = await appel('/api/paiements', { article: new FormData(e.target).get('article'), telephone: $('tel').value });
     // le lien ouvre souvent l'application Wave sans quitter cette page : la commande reste dans l'adresse et la page suit le paiement elle-même

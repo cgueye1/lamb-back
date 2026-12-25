@@ -14,7 +14,9 @@ const INTOUCH = {
 };
 // Les boutons à distance, lus par le jeu.
 const JEU = { boutique_active: true, magal_payant: true, abonnement_actif: true, pubs_actives: true, pubs_combats: 2, tout_gratuit: false };
-export const DEPART = { boutique: BOUTIQUE, intouch: INTOUCH, jeu: JEU };
+// Les comptes Google qui paient un tout petit prix, avec le vrai Wave.
+const TESTEURS = { emails: [], prix: 1 };
+export const DEPART = { boutique: BOUTIQUE, intouch: INTOUCH, jeu: JEU, testeurs: TESTEURS };
 export const SECRETS = ['login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password'];
 
 // Les identifiants distinguent majuscules et minuscules : sans « ascii_bin », MySQL confondrait deux joueurs.
@@ -32,6 +34,8 @@ export async function ouvrir(acces, cleSecrete) {
   const cle = createHash('sha256').update(cleSecrete).digest();
   const pool = mysql.createPool({ ...acces, connectionLimit: 5, connectTimeout: 10000, charset: 'utf8mb4', decimalNumbers: true, enableKeepAlive: true });
   try { for (const t of TABLES) await pool.query(t); } catch (e) { await pool.end().catch(() => {}); throw e; }
+  // colonne ajoutée le 25-12-2026 : les tables déjà créées la reçoivent au démarrage
+  try { await pool.query('ALTER TABLE ventes ADD COLUMN telephone VARCHAR(20)'); } catch (e) { if (e.code !== 'ER_DUP_FIELDNAME') { await pool.end().catch(() => {}); throw e; } }
   const q = async (s, a = [], c = pool) => (await c.execute(s, a))[0];
   const un = async (...x) => (await q(...x))[0];
 
@@ -64,7 +68,7 @@ export async function ouvrir(acces, cleSecrete) {
       catch { throw new Error(`réglages « ${nom} » illisibles : CLE_SECRETE a changé ? Remets l'ancienne, ou ressaisis les clés InTouch.`); }
     },
     async regler(nom, v) { let t = JSON.stringify(v); if (nom === 'intouch') t = chiffrer(t); await q('INSERT INTO reglages (nom, valeur) VALUES (?, ?) ON DUPLICATE KEY UPDATE valeur = ?', [nom, t, t]); },
-    creer: (v) => q("INSERT INTO ventes (id, uid, email, article, gain, montant, net, statut, cree, jeton) VALUES (?, ?, ?, ?, ?, ?, ?, 'ATTENTE', ?, ?)", [v.id, v.uid, v.email, v.article, v.gain, v.montant, v.net, v.cree, v.jeton]),
+    creer: (v) => q("INSERT INTO ventes (id, uid, email, article, gain, montant, net, statut, cree, jeton, telephone) VALUES (?, ?, ?, ?, ?, ?, ?, 'ATTENTE', ?, ?, ?)", [v.id, v.uid, v.email, v.article, v.gain, v.montant, v.net, v.cree, v.jeton, v.telephone || null]),
     echec: (id) => q("UPDATE ventes SET statut = 'ECHEC' WHERE id = ? AND statut <> 'PAYE'", [id]),
     enAttente: () => q("SELECT * FROM ventes WHERE statut = 'ATTENTE' ORDER BY cree"),
     /** Vrai une seule fois par vente, quoi qu'il arrive. */
@@ -92,7 +96,7 @@ export async function ouvrir(acces, cleSecrete) {
         articles: await q(`SELECT article, ${S} ${W} GROUP BY article ORDER BY total DESC`, p),
       };
     },
-    ventes: (du, au) => q('SELECT id, email, article, montant, net, statut, cree, paye FROM ventes WHERE COALESCE(paye, cree) >= ? AND COALESCE(paye, cree) < ? ORDER BY COALESCE(paye, cree) DESC LIMIT 5000', [Date.parse(du), Date.parse(au) + JOUR]),
+    ventes: (du, au) => q('SELECT id, email, telephone, article, montant, net, statut, cree, paye FROM ventes WHERE COALESCE(paye, cree) >= ? AND COALESCE(paye, cree) < ? ORDER BY COALESCE(paye, cree) DESC LIMIT 5000', [Date.parse(du), Date.parse(au) + JOUR]),
     /** Copie de toutes les tables (les clés InTouch y restent chiffrées). */
     async copie() { const r = {}; for (const t of ['ventes', 'joueurs', 'prises', 'reglages']) r[t] = await q(`SELECT * FROM ${t}`); return r; },
   };

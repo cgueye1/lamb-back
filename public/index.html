@@ -16,21 +16,25 @@ button:focus-visible,input:focus-visible,.a:focus-within{outline:3px solid #1616
 input[type=tel]{font:inherit;font-size:20px;width:100%;padding:14px;border:2px solid #999;border-radius:14px;margin:6px 0 14px}
 #solde,#message{border-radius:14px;padding:12px 14px;margin:14px 0}#solde{background:#f2f2f2}#message{background:#161616;color:#fff}
 .pied{color:#555;font-size:14px}
+.jeu{display:block;background:#f7c93e;color:#161616;font-weight:700;text-align:center;text-decoration:none;padding:16px;border-radius:14px}
+#apple{background:#161616;color:#fff;margin-top:12px}
 </style>
 </head>
 <body>
 <header><h1>Boutique Lamb Ji</h1></header>
 <main>
   <p id="message" role="status">Chargement…</p>
+  <p id="retour" hidden><a class="jeu" href="intent://achat#Intent;scheme=lambji;package=com.wakana.lamb;end">Retourner dans le jeu</a></p>
   <section id="entree" hidden>
-    <p>Connecte-toi avec <b>le même compte Google que dans le jeu</b>.</p>
+    <p>Connecte-toi avec <b>le même compte que dans le jeu</b> : Google sur Android, Apple sur iPhone.</p>
     <button id="connexion">Se connecter avec Google</button>
+    <button id="apple">Se connecter avec Apple</button>
   </section>
   <section id="boutique" hidden>
-    <p>Compte : <b id="compte"></b> <button class="lien" id="sortir">Changer</button></p>
+    <p>Compte : <b id="compte" style="overflow-wrap:anywhere"></b> <button class="lien" id="sortir">Changer</button></p>
     <p id="solde"></p>
     <form id="achat">
-      <p id="essai" hidden><b>Mode test : rien n’est payé.</b></p>
+      <p id="essai" hidden><b id="essaiTexte"></b></p>
       <div id="articles" role="radiogroup" aria-label="Articles"></div>
       <label for="tel">Ton numéro Wave</label>
       <input id="tel" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="77 123 45 67" required>

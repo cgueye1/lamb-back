@@ -52,7 +52,7 @@ test('connexion Google : faux jetons refusés', async () => {
   const qui = connexion('p1', async () => publicKey);
   const jeton = (x = {}, { cle = privateKey, aud = 'p1', fin = '1h', par = 'google.com' } = {}) => new SignJWT({ email: 'a@b.c', email_verified: true, firebase: { sign_in_provider: par }, ...x }).setProtectedHeader({ alg: 'RS256' }).setSubject('u1').setIssuer('https://securetoken.google.com/' + aud).setAudience(aud).setIssuedAt().setExpirationTime(fin).sign(cle);
   assert.deepEqual(await qui(await jeton()), { uid: 'u1', email: 'a@b.c', verifie: true });
-  assert.equal((await qui(await jeton({ email_verified: false }))).verifie, false); assert.equal((await qui(await jeton({}, { par: 'password' }))).verifie, false);
+  assert.equal((await qui(await jeton({ email_verified: false }))).verifie, false); assert.equal((await qui(await jeton({}, { par: 'apple.com' }))).verifie, true); assert.equal((await qui(await jeton({}, { par: 'password' }))).verifie, false);
   for (const o of [{ cle: autre.privateKey }, { aud: 'p2' }, { fin: Math.floor(Date.now() / 1000) - 60 }, { par: 'anonymous' }]) await assert.rejects(qui(await jeton({}, o)));
 });
 essai('achat complet, callbacks en même temps, statistiques', async (w) => {
@@ -65,6 +65,7 @@ essai('achat complet, callbacks en même temps, statistiques', async (w) => {
   assert.deepEqual((await Promise.all([1, 2, 3, 4, 5].map(() => base.crediter(p.commande, 1)))).filter(Boolean), []);
   assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 2); assert.equal((await w.api('/api/moi', { j: 'AWA' })).magal, 0);
   assert.equal((await w.api('/api/paiements/' + p.commande, { j: 'awa' })).statut, 'PAYE'); assert.equal((await w.api('/api/paiements/' + p.commande, { j: 'autre' })).c, 404);
+  assert.equal((await w.api('/api/admin/ventes?du=2026-12-25&au=2026-12-25', { j: 'chef' })).ventes[0].telephone, '771234567');
   const v = await w.api('/api/admin/stats?du=2026-12-25&au=2026-12-25', { j: 'chef' });
   assert.deepEqual([v.total, v.net, v.nombre, v.joueurs, v.jours[0].jour, v.articles[0].article], [665, 652, 1, 1, '2026-12-25', 'magal_2']);
   assert.equal((await w.api('/api/admin/stats?du=2026-12-26&au=2026-12-27', { j: 'chef' })).total, 0);
@@ -147,4 +148,21 @@ essai('vérification : identifiants refusés, les suivants sont essayés puis ga
   w.it.accepte = 'U:P'; await w.api(rappel(w), { b: {} }); assert.equal((await w.api('/api/moi', { j: 'awa' })).magal, 2);
   const l = w.it.recu.filter((x) => x.url.endsWith('/check_status')).at(-1).b; assert.deepEqual([l.login_api, l.password_api], ['l+1', 'p&2']);
   const n = w.it.recu.length; assert.equal((await w.api('/api/admin/intouch/essai', { j: 'chef', m: 'POST' })).repond, true); assert.equal(w.it.recu.length, n + 1);
+});
+essai('comptes de test : vrai paiement à 1 F, ajout et suppression, prix normal pour les autres', async (w) => {
+  const t = (m, b, j = 'chef') => w.api('/api/admin/testeurs', { j, m, b });
+  assert.equal((await t('POST', { email: 'a@b.c' }, 'awa')).c, 403); assert.equal((await t('POST', { email: 'pas une adresse' })).c, 400); assert.equal((await t('PUT', { prix: 0 })).c, 400);
+  assert.deepEqual((await t('POST', { email: ' Test@Y.zz ' })).emails, ['test@y.zz']);
+  await base.regler('testeurs', { emails: ['test@y.z', 'fauxchef@y.z'], prix: 1 }); await base.regler('boutique', { ...await base.reglage('boutique'), ouverte: false });
+  assert.deepEqual((await w.api('/api/boutique', { j: 'test' })).articles.map((a) => a.prix), [1, 1, 1, 1]); assert.equal((await payer(w, 'awa', 'magal_2')).c, 400); assert.equal((await payer(w, 'fauxchef', 'magal_2')).c, 400);
+  const p = await payer(w, 'test', 'sac_grand'); assert.equal(w.it.recu.at(-1).b.amount, 1); assert.equal((await w.api('/api/moi', { j: 'test' })).argent, 0);
+  w.it.etat[p.commande] = [200, { status: 'SUCCESSFUL', amount: 1 }]; await w.api(rappel(w), { b: {} });
+  const m = await w.api('/api/moi', { j: 'test' }); assert.deepEqual([m.argent, m.essai], [300000, true]);
+  assert.deepEqual((await t('DELETE', { email: 'test@y.z' })).emails, ['fauxchef@y.z']); assert.equal((await payer(w, 'test', 'magal_2')).c, 400);
+  await base.regler('boutique', { ...await base.reglage('boutique'), ouverte: true }); await payer(w, 'test', 'magal_2'); assert.equal(w.it.recu.at(-1).b.amount, 665);
+});
+essai('compte Apple sans adresse : paiement possible, un Magal pris à la fois', async (w) => {
+  const qui = w.it; await w.api('/api/moi', { j: 'pomme' }); await base.q("INSERT INTO joueurs (uid, magal, argent) VALUES ('pomme', 2, 50000)");
+  const u = (cle, quoi = 'magal') => w.api('/api/moi/utiliser', { j: 'pomme', b: { quoi, cle } });
+  assert.equal((await u('M-AAAAAAAA')).pris, 1); assert.equal((await u('M-AAAAAAAA')).magal, 1); assert.equal((await u('M-BBBBBBBB')).magal, 0); assert.equal((await u('M-CCCCCCCC')).pris, 0); assert.equal((await u('DDDDDDDD', 'argent')).pris, 50000); assert.ok(qui);
 });

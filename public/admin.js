@@ -50,9 +50,10 @@ function barres(s) {
   z.append(c);
 }
 const quand = (t) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(t);
+const numero = (t) => (t || '').replace(/^(\d\d)(\d{3})(\d\d)(\d\d)$/, '$1 $2 $3 $4');
 function tableau() {
   $('liste').replaceChildren(...liste.slice(0, 200).map((v) => {
-    const r = el('tr'); r.append(el('td', quand(v.paye || v.cree)), el('td', NOMS[v.article] || v.article), el('td', v.email), el('td', nb(v.montant), 'n'), el('td', v.statut === 'PAYE' ? nb(v.net) : '', 'n'), el('td', v.statut === 'PAYE' && !v.montant ? '✔ Test' : ETATS[v.statut] || v.statut), el('td', v.id));
+    const r = el('tr'); r.append(el('td', quand(v.paye || v.cree)), el('td', NOMS[v.article] || v.article), el('td', v.email || 'Compte Apple'), el('td', numero(v.telephone)), el('td', nb(v.montant), 'n'), el('td', v.statut === 'PAYE' ? nb(v.net) : '', 'n'), el('td', v.statut === 'PAYE' && !v.montant ? '✔ Test' : ETATS[v.statut] || v.statut), el('td', v.id));
     const d = el('td'); if (v.statut !== 'PAYE') { const b = el('button', 'Revérifier'); b.onclick = () => faire(b, async () => { const x = await appel(`/api/admin/ventes/${v.id}/verifier`, null, 'POST'); await ventes(); dire(x.statut === 'INJOIGNABLE' ? 'InTouch ne répond pas à ce serveur.' : `Commande ${v.id} : ${ETATS[x.statut]}`); }); d.append(b); }
     r.append(d); return r;
   }));
@@ -79,11 +80,21 @@ function remplir(f, v) {
 }
 const FORMES = { prix: ['fPrix', 'boutique'], jeu: ['fJeu', 'jeu'], intouch: ['fIntouch', 'intouch'] };
 for (const [id, c] of Object.values(FORMES)) $(id).onsubmit = (e) => { e.preventDefault(); faire(e.submitter, async () => { remplir($(id), await appel('/api/admin/' + c, lire($(id)), 'PUT')); dire('Enregistré.'); }); };
+function testeurs(c) {
+  $('tPrix').value = c.prix;
+  $('testeurs').replaceChildren(...(c.emails.length ? c.emails.map((m) => {
+    const l = el('li', '', 'ligne'), n = el('span', m), b = el('button', 'Supprimer'); n.style.flex = '1'; b.setAttribute('aria-label', 'Supprimer ' + m);
+    b.onclick = () => faire(b, async () => { testeurs(await appel('/api/admin/testeurs', { email: m }, 'DELETE')); dire(m + ' est supprimé : ce compte paie le prix normal.'); });
+    l.append(n, b); return l;
+  }) : [el('li', 'Aucun compte de test.', 'g')]));
+}
+$('fTesteur').onsubmit = (e) => { e.preventDefault(); faire(e.submitter, async () => { const m = $('tMail').value; testeurs(await appel('/api/admin/testeurs', { email: m }, 'POST')); $('tMail').value = ''; dire(m + ' est ajouté.'); }); };
+$('fPetit').onsubmit = (e) => { e.preventDefault(); faire(e.submitter, async () => { testeurs(await appel('/api/admin/testeurs', { prix: Number($('tPrix').value) }, 'PUT')); dire('Prix de test enregistré.'); }); };
 async function onglet(o) {
   for (const b of $('onglets').children) b.setAttribute('aria-selected', b.dataset.o === o);
   for (const p of document.querySelectorAll('[data-p]')) p.hidden = p.dataset.p !== o;
   dire('');
-  try { if (o === 'ventes') await ventes(); else remplir($(FORMES[o][0]), await appel('/api/admin/' + FORMES[o][1])); } catch (e) { dire(e.message, true); }
+  try { if (o === 'ventes') await ventes(); else { remplir($(FORMES[o][0]), await appel('/api/admin/' + FORMES[o][1])); if (o === 'intouch') testeurs(await appel('/api/admin/testeurs')); } } catch (e) { dire(e.message, true); }
 }
 function donner(nom, texte, type) { const a = el('a'); a.href = URL.createObjectURL(new Blob([texte], { type })); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 const cellule = (x) => { let t = String(x ?? ''); if (/^[=+\-@\t]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
@@ -91,7 +102,7 @@ const cellule = (x) => { let t = String(x ?? ''); if (/^[=+\-@\t]/.test(t)) t = 
 $('onglets').onclick = (e) => { if (e.target.dataset.o) onglet(e.target.dataset.o); };
 $('periodes').onclick = (e) => { const j = e.target.dataset.j; if (j) { periode(/^\d+$/.test(j) ? Number(j) : j); ventes().catch((x) => dire(x.message, true)); } };
 for (const i of ['du', 'au']) $(i).onchange = () => { for (const b of $('periodes').querySelectorAll('button')) b.setAttribute('aria-pressed', false); if ($('du').value && $('au').value) { dire(''); ventes().catch((x) => dire(x.message, true)); } };
-$('csv').onclick = () => donner(`ventes-${$('du').value}-${$('au').value}.csv`, '\ufeff' + [['Date', 'Article', 'Compte', 'Montant FCFA', 'Net FCFA', 'Etat', 'Commande'], ...liste.map((v) => [quand(v.paye || v.cree), NOMS[v.article] || v.article, v.email, v.montant, v.statut === 'PAYE' ? v.net : 0, v.statut, 'n° ' + v.id])].map((l) => l.map(cellule).join(';')).join('\r\n'), 'text/csv');
+$('csv').onclick = () => donner(`ventes-${$('du').value}-${$('au').value}.csv`, '\ufeff' + [['Date', 'Article', 'Compte', 'Téléphone', 'Montant FCFA', 'Net FCFA', 'Etat', 'Commande'], ...liste.map((v) => [quand(v.paye || v.cree), NOMS[v.article] || v.article, v.email || 'Compte Apple', numero(v.telephone), v.montant, v.statut === 'PAYE' ? v.net : 0, v.statut, 'n° ' + v.id])].map((l) => l.map(cellule).join(';')).join('\r\n'), 'text/csv');
 $('essai').onclick = (e) => faire(e.target, async () => { const r = await appel('/api/admin/intouch/essai', null, 'POST'); dire(r.repond ? 'InTouch répond à ce serveur.' : r.code ? `InTouch répond, mais refuse l’accès (HTTP ${r.code}) : les identifiants de vérification sont refusés. Vérifie secure_code et password_agent.` : 'InTouch ne répond pas : fais autoriser l’adresse IP du serveur.', !r.repond); });
 $('sauver').onclick = (e) => faire(e.target, async () => { donner(`lamb-${iso(new Date())}.json`, JSON.stringify(await appel('/api/admin/sauvegarde')), 'application/json'); dire('Sauvegarde téléchargée. Garde-la dans un endroit privé.'); });
 $('connexion').onclick = async () => { try { if ($('connexion').dataset.changer) await sortir(); await entrer(); } catch { dire('Connexion non terminée. Réessaie.', true); } };
