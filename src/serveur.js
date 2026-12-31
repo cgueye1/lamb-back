@@ -16,7 +16,7 @@ export function telephone(t) {
   return /^7\d{8}$/.test(n) ? n : null;
 }
 
-const BORNES = { commission: [0, 30], arrondi: [1, 100], pubs_combats: [1, 20], prix_net: [1, 100000], jours: [1, 366], magal_offerts: [0, 10] };
+const BORNES = { commission: [0, 30], arrondi: [1, 100], pubs_combats: [1, 20], prix_net: [1, 100000], jours: [1, 366], jours_sans_pub: [1, 366], magal_offerts: [0, 10] };
 /** Ne garde que les réglages connus, du bon type et dans des bornes raisonnables. */
 function controler(nom, d, avant) {
   const v = { ...avant };
@@ -25,7 +25,7 @@ function controler(nom, d, avant) {
     if (!(k in DEPART[nom])) throw new Refus(400, `Réglage inconnu : ${k}`);
     if (typeof x !== t) throw new Refus(400, `Valeur invalide : ${k}`);
     if (t === 'number') { const [a, b] = BORNES[k] || [0, 200]; if (!(x >= a && x <= b)) throw new Refus(400, `${k} : entre ${a} et ${b}`); }
-    if (['arrondi', 'pubs_combats', 'prix_net', 'jours', 'magal_offerts'].includes(k) && !Number.isInteger(x)) throw new Refus(400, `${k} : nombre entier`);
+    if (['arrondi', 'pubs_combats', 'prix_net', 'jours', 'jours_sans_pub', 'magal_offerts'].includes(k) && !Number.isInteger(x)) throw new Refus(400, `${k} : nombre entier`);
     if (t === 'string') {
       const s = x.trim();
       if (SECRETS.includes(k) && !s) continue;                     // vide = inchangé

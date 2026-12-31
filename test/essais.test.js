@@ -356,3 +356,16 @@ essai('nouveau compte : les achats passent de l’ancien au nouveau, une seule f
   await o('awa', 'acces_rp'); await Promise.all([chef({ uid: 'awa', vers: 'neuf' }), chef({ uid: 'neuf', vers: 'awa' })]);
   const x = await w.api('/api/moi', { j: 'neuf' }), y = await w.api('/api/moi', { j: 'awa' }), t = fin - 5 * J; assert.equal(Math.max(0, x.rpJusqua - t) + Math.max(0, y.rpJusqua - t), 12 * J); assert.equal(x.magal + y.magal, 2);
 });
+essai('sans publicité : la durée se règle dans la page admin, les achats déjà faits gardent la leur', async (w) => {
+  const J = 864e5, put = (b) => w.api('/api/admin/boutique', { j: 'chef', m: 'PUT', b });
+  const art = async () => (await w.api('/api/boutique')).articles.find((a) => a.id === 'sans_pub_30');
+  const acheter = async () => { const q = await payer(w, 'awa', 'sans_pub_30'); w.it.etat[q.commande] = [200, {}]; await w.api(rappel(w), { b: {} }); return base.vente(q.commande); };
+  assert.equal((await w.api('/api/admin/boutique', { j: 'chef' })).jours_sans_pub, 30);      // rien n'est réglé : comme avant
+  await put({ euros_sans_pub_30: 2.99 }); assert.equal((await art()).jours, 30); assert.match((await art()).texte, /^30 jours,/);
+  const a = await acheter(); assert.equal(Number(a.fin) - Number(a.paye), 30 * J);
+  assert.equal((await put({ jours_sans_pub: 1 })).jours_sans_pub, 1); assert.equal((await art()).jours, 1); assert.match((await art()).texte, /^1 jour,/);
+  assert.equal((await base.joueur('awa')).sansPubJusqua, Number(a.fin));      // le premier achat n'a pas bougé
+  const b = await acheter(); assert.equal(Number(b.fin) - Number(a.fin), J); assert.equal(JSON.parse(b.gain).jours, 1);      // un jour de plus, ajouté au reste
+  for (const x of [0, 1.5, 367, '1']) assert.equal((await put({ jours_sans_pub: x })).c, 400);
+  assert.equal((await w.api('/api/admin/boutique', { j: 'awa', m: 'PUT', b: { jours_sans_pub: 1 } })).c, 403);
+});

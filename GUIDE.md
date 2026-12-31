@@ -86,6 +86,7 @@ Exemple : 0,99 € avec 2 % donne **665 FCFA**, et il te reste 652 FCFA.
 
 - **0 €** : l'article n'est plus en vente.
 - **Commission InTouch** : change-la ici si InTouch change son pourcentage.
+- **Durée de « Sans publicité »** : de 1 à 366 jours (30 au départ). Elle compte pour les achats suivants ; ceux déjà payés gardent leur durée. Pense à changer le prix avec la durée. Sur iPhone hors du Sénégal, l'abonnement est celui d'Apple : sa durée ne se règle pas ici.
 - **Boutique Android ouverte**, décochée : plus aucun article en vente. Les paiements déjà commencés sont quand même suivis.
 - Les prix changent tout de suite, sans redéployer. Les prix iPhone, eux, se changent dans App Store Connect.
 

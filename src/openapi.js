@@ -4,7 +4,7 @@ const T = { type: 'string' }, N = { type: 'number' }, B = { type: 'boolean' };
 const dates = ['du', 'au'].map((name) => ({ name, in: 'query', required: true, schema: { type: 'string', format: 'date' }, example: '2026-12-25' }));
 const op = (tag, summary, x = {}) => ({ tags: [tag], summary, responses: { 200: { description: 'OK' }, 400: { description: 'Demande invalide' }, 401: { description: 'Pas connecté' } }, ...x });
 const libre = { security: [] };
-const boutique = o({ ouverte: B, commission: N, arrondi: N, euros_magal_2: N, euros_sac_petit: N, euros_sac_grand: N, euros_sans_pub_30: N });
+const boutique = o({ ouverte: B, commission: N, arrondi: N, euros_magal_2: N, euros_sac_petit: N, euros_sac_grand: N, euros_sans_pub_30: N, jours_sans_pub: N });
 const rp = o({ payant: B, prix_net: N, jours: N, magal_offerts: N });
 const jeu = o({ boutique_active: B, magal_payant: B, abonnement_actif: B, pubs_actives: B, pubs_combats: N, tout_gratuit: B });
 const intouch = o(Object.fromEntries(['agence', 'login_agent', 'password_agent', 'secure_code', 'api_username', 'api_password', 'partenaire', 'partner_id', 'url_paiement', 'url_statut', 'service_wave'].map((k) => [k, T])));

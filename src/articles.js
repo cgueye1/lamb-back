@@ -14,14 +14,19 @@ export function prixPourNet(voulu, commission, arrondi = 5) {
 }
 export const net = (montant, commission) => Math.round(montant * (1 - commission / 100));
 
-/** rp : l'accès au monde RP des joueurs du Sénégal (prix voulu en FCFA, durée en jours). */
+/** « 1 jour », « 30 jours ». */
+export const enJours = (n) => `${n} jour${n > 1 ? 's' : ''}`;
+
+/** La durée de « Sans publicité » se règle dans la page admin (jours_sans_pub) ; son code reste sans_pub_30, que les jeux installés connaissent.
+ *  rp : l'accès au monde RP des joueurs du Sénégal (prix voulu en FCFA, durée en jours). */
 export function articles(c, rp) {
+  const sansPub = c.jours_sans_pub || 30;
   const l = [
     { id: 'magal_2', nom: '2 Magal', texte: 'Guide le convoi vers Touba, deux fois.', gain: { magal: 2 } },
     { id: 'sac_petit', nom: 'Petit sac', texte: '50 000 FCFA du jeu pour ta carrière.', gain: { argent: 50000 } },
     { id: 'sac_grand', nom: 'Grand sac', texte: '300 000 FCFA du jeu pour ta carrière.', gain: { argent: 300000 } },
-    { id: 'sans_pub_30', nom: 'Sans publicité', texte: '30 jours, sans renouvellement automatique. Les pubs à récompense restent.', gain: { jours: 30 } },
+    { id: 'sans_pub_30', nom: 'Sans publicité', texte: `${enJours(sansPub)}, sans renouvellement automatique. Les pubs à récompense restent.`, jours: sansPub, gain: { jours: sansPub } },
   ].map((a) => ({ ...a, prix: c.ouverte === false ? 0 : prixClient(c[`euros_${a.id}`], c.commission, c.arrondi) })).filter((a) => a.prix > 0);
-  if (rp?.payant && c.ouverte !== false) l.push({ id: 'acces_rp', nom: 'Monde RP', texte: `Accès au monde RP pendant ${rp.jours} jours.`, jours: rp.jours, gain: { rp: rp.jours }, prix: prixPourNet(rp.prix_net, c.commission, c.arrondi) });
+  if (rp?.payant && c.ouverte !== false) l.push({ id: 'acces_rp', nom: 'Monde RP', texte: `Accès au monde RP pendant ${enJours(rp.jours)}.`, jours: rp.jours, gain: { rp: rp.jours }, prix: prixPourNet(rp.prix_net, c.commission, c.arrondi) });
   return l;
 }
